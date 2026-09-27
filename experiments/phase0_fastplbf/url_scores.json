@@ -1,0 +1,15 @@
+{
+  "protocol": "Fast PLBF Sec. 5: fit model and PLBF on keys + 80% benign; FPR on the other 20%",
+  "model": "LightGBM(n_estimators=100, num_leaves=31, lr=0.1)",
+  "features": "20 lexical URL features from the CLBF/PLBF preprocessing",
+  "keys": 211577,
+  "train_negatives": 248788,
+  "test_negatives": 62197,
+  "model_bytes_text_dump": 353337,
+  "auc_keys_vs_test_negatives": 0.9555716978244335,
+  "key_recall_at_0.5": 0.8201978475921295,
+  "test_negative_fpr_at_0.5": 0.0757271251024969,
+  "train_negative_fpr_at_0.5": 0.07369326494847019,
+  "feature_seconds": 29.7,
+  "train_seconds": 2.2
+}

@@ -1,0 +1,10 @@
+# CI-sized smoke run: random-string dataset, no downloads.
+name: smoke_synthetic
+dataset: synthetic
+synthetic: {n_keys: 5000, n_negatives: 20000, seed: 0}
+variant: bloom
+grid:
+  fpr: [0.01, 0.05]
+seeds: [0, 1]
+timing: {n_queries: 2000, repeats: 2}
+output: results/smoke_synthetic.csv
