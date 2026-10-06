@@ -5,7 +5,7 @@
 
 ## Summary
 
-- **Everything in Phases 0–2 is implemented and tested.** There are 61 pytest tests, including
+- **Everything in Phases 0–2 is implemented and tested.** Phase 2 finished with 61 pytest tests, including
   Hypothesis property tests for zero false negatives, FPR against the formula, serialization,
   normalization idempotency and split discipline.
 - **Classic Bloom filter baseline, 211,577 malicious-URL keys.** It needs **380 KB at 0.1% FPR,
@@ -242,6 +242,44 @@ Full notes with citations: `docs/paper_protocols.md`.
 ## 7. Next steps
 
 **Now → week-3 milestone ("first memory-vs-FPR curve")**
+
+Phase 3 update: the Phase 0-feature `GBDTModel`, native serialization and compact binary
+tree export are implemented. Fixed-seed 2 / 13 / 56 / 280-tree models (31 leaves, lr 0.1)
+cover the approximate native-size budgets below; results are in `results/gbdt_url_sizes.csv`.
+The compact format retains float64 thresholds and leaves rather than quantizing them;
+feature IDs, child indices and prediction data replace the native text metadata.
+The comparison uses only keys, training negatives and validation negatives. Native and
+compact per-tree prefix probabilities are now available (first d trees, including the
+initial bias; d ranges from 1 to the fitted tree count). The shared learned-filter
+frontiers still depend on Person B's filter implementation.
+
+Person A model-track update: char CNN, one-layer char GRU and tiny Transformer are
+implemented with CPU PyTorch training and NumPy inference. Shared encoding preserves
+printable ASCII case, maps other characters to unknown, and truncates at 128 characters.
+Native `state_dict` and compact weight-only INT8 NumPy serialization both count actual
+blob bytes. Compact restoration dequantizes to float32, so storage savings are not
+integer-kernel speedups or a claim about runtime RAM. A width-32 Transformer exceeds
+the 10 KB regime; the closest sensible model is retained.
+
+`experiments/configs/models_url.yaml` defines the reproducible seed-0 CPU pilot:
+2,048 keys + 2,048 training negatives, three neural epochs, and evaluation on separately
+sampled 4,096 set keys + 4,096 validation negatives. Key samples may overlap training;
+training-key recall is also recorded. `results/models_url.csv` and
+`report/figures/phase3_model_quality.png` compare classifier quality, storage and latency;
+`results/gbdt_url_prefix.csv` contains prefix diagnostics. These pilot results supplement
+the full-data GBDT table, without replacing it or using test/shift negatives. The user's
+model-phase scope also requested magnitude pruning: 50% and 80% on each 50 KB neural
+model. Both current formats remain dense, so zeros save no bytes. Distillation was not
+part of this document's original task list and remains explicitly optional/deferred.
+Training these families to convergence and multiple-seed estimates remain later
+evaluation work; this pilot does not establish a learned-filter winner.
+At score 0.5, the pilot's compact 2-tree GBDT achieves 82.76% sampled set-key recall
+with 11.43% validation classifier FPR in 1,601 bytes. The largest CNN achieves about
+87.8% recall with 7.6% FPR; wider models do not consistently improve this short run.
+INT8 aggregate metrics change little, but GRU worst-case score changes reach 0.557;
+calibration must use the exact restored representation. Dense pruning reduces quality
+without reducing bytes, and is not selected as an improvement. See the CSV for all
+thresholds and both formats; these are classifier results, not learned-filter FPRs.
 
 - **A: `lbf/models/features.py` and `gbdt.py`.**
   - Features: the plan's handcrafted set (length, entropy, digit ratio, dots, IP, TLD,

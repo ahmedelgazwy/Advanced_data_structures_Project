@@ -1,0 +1,33 @@
+# Phase 3 CPU pilot. All families use the same fixed train/validation samples.
+# Report both training-key and separately sampled set-key recall; no test or shift access.
+dataset: url
+seed: 0
+training: {keys: 2048, negatives: 2048, epochs: 3, batch_size: 64, learning_rate: 0.001}
+eval: {keys: 4096, negatives: 4096, thresholds: [0.5, 0.9, 0.99]}
+timing: {n_queries: 20, batch_queries: 128, repeats: 3}
+max_length: 128
+variants:
+  gbdt:
+    - {target_kb: 10, n_estimators: 2}
+    - {target_kb: 50, n_estimators: 13}
+    - {target_kb: 200, n_estimators: 56}
+    - {target_kb: 1000, n_estimators: 280}
+  char_cnn:
+    - {target_kb: 10, embedding_dim: 16, channels: [8]}
+    - {target_kb: 50, embedding_dim: 16, channels: [192]}
+    - {target_kb: 200, embedding_dim: 32, channels: [480]}
+    - {target_kb: 1000, embedding_dim: 32, channels: [256, 280]}
+  char_gru:
+    - {target_kb: 10, embedding_dim: 16, hidden_dim: 8}
+    - {target_kb: 50, embedding_dim: 16, hidden_dim: 48}
+    - {target_kb: 200, embedding_dim: 32, hidden_dim: 112}
+    - {target_kb: 1000, embedding_dim: 32, hidden_dim: 272}
+  tiny_transformer:
+    # A sensible width-32 Transformer exceeds 10 KB even before format overhead.
+    - {target_kb: 10, embedding_dim: 32, heads: 2, layers: 1, feedforward_dim: 32}
+    - {target_kb: 50, embedding_dim: 32, heads: 2, layers: 1, feedforward_dim: 64}
+    - {target_kb: 200, embedding_dim: 64, heads: 4, layers: 1, feedforward_dim: 256}
+    - {target_kb: 1000, embedding_dim: 64, heads: 4, layers: 2, feedforward_dim: 768}
+pruning: {target_kb: 50, fractions: [0.5, 0.8]}
+output: results/models_url.csv
+prefix_output: results/gbdt_url_prefix.csv

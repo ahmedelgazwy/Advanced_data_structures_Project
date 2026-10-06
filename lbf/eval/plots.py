@@ -181,10 +181,42 @@ def url_artifacts(dataset: str = "url") -> Path:
     return _save(fig, "phase2_url_artifacts.png")
 
 
+def model_quality(path: Path) -> Path:
+    """Classifier validation quality and latency per serialized byte (Phase 3 pilot)."""
+    apply_style()
+    df = pd.read_csv(path)
+    df = df[(df["threshold"] == 0.5) & (df["pruning_fraction"] == 0)]
+    fig, axes = plt.subplots(1, 3, figsize=(13, 3.8))
+    for i, family in enumerate(df["family"].unique()):
+        for fmt, linestyle in [("native", "-"), ("compact", "--")]:
+            part = df[(df["family"] == family) & (df["format"] == fmt)].sort_values("serialized_bytes")
+            kb = part["serialized_bytes"] / 1000
+            quality = (part["key_recall"] + 1 - part["validation_classifier_fpr"]) / 2
+            values = [quality, part["validation_classifier_fpr"], part["batch_query_ns"] / 1000]
+            for ax, ys in zip(axes, values):
+                ax.plot(kb, ys, color=SERIES[i], linestyle=linestyle,
+                        label=f"{family}: {fmt}", **_marker(SERIES[i]))
+    labels = ["Balanced accuracy at score ≥ 0.5", "Validation classifier FPR at score ≥ 0.5",
+              "Batched NumPy / LightGBM latency (µs/query)"]
+    for ax, label in zip(axes, labels):
+        ax.set_xscale("log")
+        ax.set_xlabel("Serialized model KB (log scale)")
+        ax.set_ylabel(label)
+    axes[0].set_ylim(0.4, 1)
+    axes[0].legend(fontsize=7, ncol=2)
+    fig.suptitle("Phase 3 CPU pilot: train/validation only, seed 0; three neural epochs",
+                 x=0.01, ha="left", fontsize=12, fontweight="semibold")
+    fig.tight_layout()
+    return _save(fig, "phase3_model_quality.png")
+
+
 def main() -> None:
     results = {name: REPO_ROOT / "results" / f"bloom_{key}.csv" for key, name in [("url", "Malicious URLs"), ("words", "English words")]}
     results = {k: v for k, v in results.items() if v.exists()}
     made = []
+    model_results = REPO_ROOT / "results" / "models_url.csv"
+    if model_results.exists():
+        made.append(model_quality(model_results))
     if results:
         made.append(bloom_frontier(results))
         made.extend(bloom_shift_invariance(p, label) for label, p in results.items())
