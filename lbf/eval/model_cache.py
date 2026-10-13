@@ -1,0 +1,89 @@
+"""Disk caches for fitted models and their scores, so benchmarks stay fast.
+
+Fitting a model and scoring ~300k URLs takes about a minute; building a filter
+from cached scores takes well under a second.
+
+* Models: data/cache/models/<key>.bin holds the fitted model's native bytes.
+  The key hashes the checksums of the training files (from the dataset
+  manifest), the model family, parameters and seed, and the source of
+  lbf/models/, so editing a model invalidates its cache.
+* Scores: data/cache/scores/<model digest>/<split checksum>.npy, aligned with
+  the split file's row order. Only keys, train and val are cached; test and
+  shift-set scores are recomputed inside the guarded block on every run.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+import numpy as np
+
+from lbf.data import splits
+from lbf.filters.learned import model_blob, model_registry, restore_model
+from lbf.models.base import Model
+
+MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
+
+
+def cache_dir() -> Path:
+    return splits.data_dir() / "cache"
+
+
+def build_model(spec: Mapping[str, Any]) -> Model:
+    registry = model_registry()
+    family = spec["family"]
+    if family not in registry:
+        raise ValueError(f"unknown model family {family!r}; known: {sorted(registry)}")
+    return registry[family](seed=int(spec.get("seed", 0)), **dict(spec.get("params", {})))
+
+
+def _source_hash() -> str:
+    h = hashlib.sha256()
+    for path in sorted(MODELS_DIR.glob("*.py")):
+        h.update(path.name.encode() + path.read_bytes())
+    return h.hexdigest()
+
+
+def file_checksum(dataset: str, relative: str) -> str:
+    return splits.load_manifest(dataset)["files"][relative]["sha256"]
+
+
+def model_cache_key(dataset: str, spec: Mapping[str, Any]) -> str:
+    payload = {
+        "keys": file_checksum(dataset, f"processed/{dataset}/keys.csv"),
+        "train": file_checksum(dataset, f"processed/{dataset}/negatives_train.csv"),
+        "family": spec["family"], "params": dict(spec.get("params", {})), "seed": int(spec.get("seed", 0)),
+        "source": _source_hash(),
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:24]
+
+
+def fitted_model(dataset: str, spec: Mapping[str, Any], keys: Sequence[str], train: Sequence[str]) -> Model:
+    """Fit on keys + training negatives, or reuse the cached fit for this exact setup."""
+    if dataset == "synthetic":
+        return build_model(spec).fit(keys, train)
+    path = cache_dir() / "models" / f"{spec['family']}-{model_cache_key(dataset, spec)}.bin"
+    if path.exists():
+        return restore_model(spec["family"], path.read_bytes())
+    model = build_model(spec).fit(keys, train)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(model_blob(model, "native"))
+    return model
+
+
+def cached_scores(model: Model, digest: str, checksum: str | None, strings: Sequence[str]) -> np.ndarray:
+    """Scores of a split under one frozen model; cached when the split has a checksum."""
+    if checksum is None:
+        return np.asarray(model.score_batch(strings), dtype=np.float64)
+    path = cache_dir() / "scores" / digest[:24] / f"{checksum[:24]}.npy"
+    if path.exists():
+        scores = np.load(path)
+        if len(scores) == len(strings):
+            return scores
+    scores = np.asarray(model.score_batch(strings), dtype=np.float64)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.save(path, scores)
+    return scores

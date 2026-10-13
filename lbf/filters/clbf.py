@@ -1,0 +1,248 @@
+"""Cascaded learned Bloom filter (CLBF; Sato & Matsui, arXiv 2502.03696).
+
+A query walks up to d stages; stage i uses boosting tree i:
+
+    trunk filter i (FPR t_i)  --miss-->  "not in set"   (early rejection)
+    raw score += tree i
+    i < d-1 and score > th_b[i]  -->  branch filter i (FPR b_i) answers
+    i = d-1                      -->  final filter of the score's region answers
+
+Keys are inserted along the same path. The plan (d, all FPRs and thresholds)
+comes from `lbf.optimize.cascade.optimize_cascade` on the staged raw scores of
+the keys and the tuning negatives. Only the first d trees are stored, so memory
+counts exactly the part of the model the filter uses. d = 0 means a plain Bloom
+filter (no model at all).
+
+The model must provide `staged_raw_scores`, `truncate` and `prefix_sizes`
+(lbf.models.GBDTModel does). Our Python version computes the d trees of a query
+in one pass, so it does not yet realise the early-exit *time* savings in
+reject-time measurements; the plan's time term still models them.
+
+config: model, fpr, lam (memory vs reject-time weight, default 1 = memory
+only), mu (0), model_format, seed, staged_scores (`Scores` with 2-D arrays),
+regions (8), segments (100), score_margin, tree_time / bf_time (otherwise
+measured when lam < 1).
+"""
+
+from __future__ import annotations
+
+import struct
+import time
+from typing import Any, Mapping, Sequence
+
+import numpy as np
+
+from lbf.filters.bloom import BloomFilter
+from lbf.filters.learned import (
+    LearnedFilter,
+    blob_digest,
+    freeze_model,
+    pack_model,
+    pack_parts,
+    separate_thresholds,
+    unpack_model,
+    unpack_parts,
+)
+from lbf.optimize.cascade import optimize_cascade
+from lbf.utils.hashing import Key
+from lbf.utils.serialization import check_header, pack_header
+
+_PARAMS = struct.Struct("<dII")  # score margin, depth d, final regions k
+_MIN_FPR = 1e-12
+
+
+def _bf(keys: Sequence[Key], fpr: float, seed: int) -> BloomFilter:
+    if fpr >= 1 - 1e-9:
+        return BloomFilter.always_true(seed)
+    return BloomFilter().build(keys, config={"fpr": max(float(fpr), _MIN_FPR), "seed": seed})
+
+
+class CascadedLBF(LearnedFilter):
+    name = "clbf"
+    MAGIC = b"LBFX"
+    VERSION = 1
+    score_kind = "staged"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.depth = 0
+        self.branch_thresholds = np.zeros(0)
+        self.final_thresholds = np.zeros(0)
+        self.trunks: list[BloomFilter] = []
+        self.branches: list[BloomFilter] = []
+        self.finals: list[BloomFilter] = []
+        self.plan = None
+
+    def build(
+        self,
+        keys: Sequence[Key],
+        negatives: Sequence[Key] | None = None,
+        config: Mapping[str, Any] | None = None,
+    ) -> "CascadedLBF":
+        config = dict(config or {})
+        if "model" not in config:
+            raise ValueError("clbf needs config['model'] (a fitted model with staged scores)")
+        if not negatives:
+            raise ValueError("clbf needs tuning negatives to choose its thresholds")
+        target = float(config["fpr"])
+        seed = int(config.get("seed", 0))
+        self.model_format = config.get("model_format")
+        self.margin = float(config.get("score_margin", self.margin))
+        full, full_blob = freeze_model(config["model"], self.model_format)
+        for method in ("staged_raw_scores", "truncate", "prefix_sizes"):
+            if not hasattr(full, method):
+                raise ValueError(f"clbf needs a boosted model with `{method}` (e.g. lbf.models.GBDTModel)")
+
+        pre = config.get("staged_scores")
+        if pre is not None:
+            if pre.digest != blob_digest(full_blob):
+                raise ValueError("precomputed staged scores were made by a different model or model format")
+            key_stats, neg_stats = np.asarray(pre.keys), np.asarray(pre.negatives)
+        else:
+            key_stats, neg_stats = full.staged_raw_scores(keys), full.staged_raw_scores(negatives)
+        tree_bits = 8.0 * np.diff(np.r_[0, full.prefix_sizes(self.model_format)])
+
+        lam, mu = float(config.get("lam", 1.0)), float(config.get("mu", 0.0))
+        tree_time, bf_time = config.get("tree_time"), config.get("bf_time")
+        if lam < 1 and (tree_time is None or bf_time is None):
+            tree_time, bf_time = self._measure_times(full, keys, negatives, target)
+        self.plan = optimize_cascade(
+            key_stats, neg_stats, target, tree_bits, lam=lam, mu=mu,
+            tree_time=float(tree_time or 1.0), bf_time=float(bf_time or 1.0),
+            regions=int(config.get("regions", 8)), segments=int(config.get("segments", 100)),
+        )
+        self._assemble(keys, key_stats, neg_stats, full, seed)
+        return self
+
+    @staticmethod
+    def _measure_times(full, keys, negatives, target) -> tuple[float, float]:
+        """Batched seconds per tree evaluation and per Bloom-filter query (reject-time weights)."""
+        sample = list(negatives[:2000])
+        t0 = time.perf_counter()
+        full.staged_raw_scores(sample)
+        tree_time = (time.perf_counter() - t0) / (len(sample) * full.num_trees)
+        bf = BloomFilter().build(keys, config={"fpr": target})
+        t0 = time.perf_counter()
+        bf.contains_batch(sample)
+        return tree_time, (time.perf_counter() - t0) / len(sample)
+
+    def _assemble(self, keys: Sequence[Key], key_stats: np.ndarray, neg_stats: np.ndarray, full, seed: int) -> None:
+        plan = self.plan
+        self.depth = d = plan.depth
+        self.trunks, self.branches, self.finals = [], [], []
+        if d == 0:  # the plan is a plain Bloom filter: no model is stored
+            self.model, self._model_blob = None, b""
+            self.trunks = [_bf(keys, float(plan.trunk_fpr[0]), seed)]
+            return
+        self.model, self._model_blob = freeze_model(full.truncate(d), self.model_format)
+        # Same split of the build data, but no tied score sits on a threshold (duplicates were costly).
+        self.branch_thresholds = np.array([
+            separate_thresholds([th], np.r_[key_stats[:, j], neg_stats[:, j]], "left")[0]
+            for j, th in enumerate(plan.branch_thresholds)], dtype=np.float64)
+        self.final_thresholds = separate_thresholds(
+            plan.final_thresholds, np.r_[key_stats[:, d - 1], neg_stats[:, d - 1]], "left")
+        alive = np.ones(len(keys), dtype=bool)
+        m = self.margin
+        for j in range(d):
+            s = key_stats[:, j]
+            self.trunks.append(_bf([keys[i] for i in np.flatnonzero(alive)], plan.trunk_fpr[j], seed + j))
+            if j < d - 1:
+                th = self.branch_thresholds[j]
+                branch = alive & (s > th - m)  # keys this close to th are stored on both paths
+                self.branches.append(_bf([keys[i] for i in np.flatnonzero(branch)], plan.branch_fpr[j],
+                                         seed + 1000 + j))
+                alive &= s <= th + m
+            else:
+                lo = np.searchsorted(self.final_thresholds, s - m, side="left")
+                hi = np.searchsorted(self.final_thresholds, s + m, side="left")
+                for r, fpr in enumerate(plan.final_fpr):
+                    members = np.flatnonzero(alive & (lo <= r) & (hi >= r))
+                    self.finals.append(_bf([keys[i] for i in members], fpr, seed + 2000 + r))
+
+    # ---------------------------------------------------------------- queries
+    def contains_scored_batch(self, xs: Sequence[Key], staged: np.ndarray) -> np.ndarray:
+        if self.depth == 0:
+            return self.trunks[0].contains_batch(xs)
+        staged = np.asarray(staged, dtype=np.float64).reshape(len(xs), -1)[:, : self.depth]
+        out = np.zeros(len(xs), dtype=bool)
+        active = np.arange(len(xs))
+        for j in range(self.depth):
+            if not active.size:
+                break
+            active = active[self.trunks[j].contains_batch([xs[i] for i in active])]
+            s = staged[active, j]
+            if j < self.depth - 1:
+                exits = s > self.branch_thresholds[j]
+                idx = active[exits]
+                if idx.size:
+                    out[idx] = self.branches[j].contains_batch([xs[i] for i in idx])
+                active = active[~exits]
+            else:
+                region = np.searchsorted(self.final_thresholds, s, side="left")
+                for r, bf in enumerate(self.finals):
+                    idx = active[region == r]
+                    if idx.size:
+                        out[idx] = bf.contains_batch([xs[i] for i in idx])
+        return out
+
+    def contains_scored(self, x: Key, staged_row) -> bool:
+        return bool(self.contains_scored_batch([x], np.asarray(staged_row, dtype=np.float64)[None, :])[0])
+
+    def contains_batch(self, xs: Sequence[Key]) -> np.ndarray:
+        xs = xs if isinstance(xs, (list, tuple)) else list(xs)
+        if not xs:
+            return np.zeros(0, dtype=bool)
+        if self.depth == 0:
+            return self.trunks[0].contains_batch(xs)
+        return self.contains_scored_batch(xs, self.model.staged_raw_scores(xs, self.depth))
+
+    def contains(self, x: Key) -> bool:
+        return bool(self.contains_batch([x])[0])
+
+    # ---------------------------------------------------------- serialization
+    def to_bytes(self) -> bytes:
+        k = len(self.finals)
+        parts = [bf.to_bytes() for bf in (*self.trunks, *self.branches, *self.finals)]
+        body = _PARAMS.pack(self.margin, self.depth, k)
+        if self.depth:
+            body = (pack_model(self.model, self._model_blob) + body
+                    + self.branch_thresholds.astype("<f8").tobytes() + self.final_thresholds.astype("<f8").tobytes())
+        return pack_header(self.MAGIC, self.VERSION) + struct.pack("<B", self.depth > 0) + body + pack_parts(parts)
+
+    @classmethod
+    def from_bytes(cls, blob: bytes) -> "CascadedLBF":
+        off = check_header(blob, cls.MAGIC, cls.VERSION)
+        f = cls()
+        has_model = blob[off]
+        off += 1
+        if has_model:
+            f.model, f._model_blob, off = unpack_model(blob, off)
+        f.margin, f.depth, k = _PARAMS.unpack_from(blob, off)
+        off += _PARAMS.size
+        d = f.depth
+        if d:
+            f.branch_thresholds = np.frombuffer(blob, dtype="<f8", count=d - 1, offset=off).astype(np.float64)
+            off += 8 * (d - 1)
+            f.final_thresholds = np.frombuffer(blob, dtype="<f8", count=k - 1, offset=off).astype(np.float64)
+            off += 8 * (k - 1)
+            parts, _ = unpack_parts(blob, off, d + (d - 1) + k)
+            bfs = [BloomFilter.from_bytes(p) for p in parts]
+            f.trunks, f.branches, f.finals = bfs[:d], bfs[d : 2 * d - 1], bfs[2 * d - 1 :]
+        else:
+            (trunk,), _ = unpack_parts(blob, off, 1)
+            f.trunks = [BloomFilter.from_bytes(trunk)]
+        return f
+
+    def describe(self) -> dict[str, Any]:
+        d = super().describe()
+        filters = (*self.trunks, *self.branches, *self.finals)
+        d.update(depth=self.depth, filter_bytes=sum(bf.size_bytes() for bf in filters),
+                 trunk_keys=[bf.n for bf in self.trunks], branch_keys=[bf.n for bf in self.branches],
+                 final_keys=[bf.n for bf in self.finals])
+        if self.plan is not None:
+            p = self.plan
+            d.update(kind=p.kind, alpha=p.alpha, objective=p.objective, planned_bits=p.bits,
+                     expected_trees=p.expected_trees,
+                     expected_fpr=p.expected_fpr, trunk_fpr=[float(x) for x in p.trunk_fpr],
+                     branch_fpr=[float(x) for x in p.branch_fpr], final_fpr=[float(x) for x in p.final_fpr])
+        return d

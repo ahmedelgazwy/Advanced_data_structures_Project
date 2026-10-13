@@ -5,6 +5,8 @@ data/shifted/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 !data/shifted/.gitkeep
+# Fitted-model and score caches written by the benchmark runner
+data/cache/
 
 # Regenerable score files (contain dataset rows)
 experiments/**/url_scores.csv
@@ -25,3 +27,4 @@ dist/
 .hypothesis/
 .venv/
 .ipynb_checkpoints/
+results/*.log

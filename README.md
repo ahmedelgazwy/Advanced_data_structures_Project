@@ -35,7 +35,7 @@ time, and robustness when the query distribution shifts.
 | 1 | Classic Bloom filter + measurement | ✅ Done: filter, metrics, benchmark runner, property tests |
 | 2 | Data pipeline | ✅ Done: URL dataset + 3 shift sets, words dataset + 1 shift set, guarded test split |
 | 3 | Classifiers (GBDT, char CNN/GRU, tiny transformer, compression) | Person A implemented; train/validation CPU pilot, native/compact sizes and pruning diagnostics available |
-| 4 | LBF variants (basic, sandwiched, Ada-BF, PLBF, CLBF) | ⏭ Next |
+| 4 | LBF variants (basic, sandwiched, Ada-BF, PLBF, CLBF) | Person B implemented: all five variants with zero-false-negative property tests; PLBF matches the authors' Fast PLBF exactly; CLBF ported from the authors' C++ (see [docs/filters.md](docs/filters.md)) |
 | 5 | Reproduction + main benchmark grid | Planned |
 | 6 | Novel contributions (compression-aware optimization, shift robustness) | Planned |
 | 7 | Analysis and write-up | Planned |
@@ -65,6 +65,14 @@ test split and on every shift set (5 seeds).
   post-paper change in the upstream counting code; with the paper-era counting it disappears.
 
 ![Fast PLBF reproduction](report/figures/phase0_fastplbf_fig12a.png)
+
+**Learned filters (Phase 4).** On the same keys, every learned variant beats the classic filter
+by 37–72% at equal FPR, with zero false negatives (development protocol, GBDT models). CLBF is
+best (164 KB at 0.1%, 91 KB at 1%), and PLBF and Ada-BF are within 2–4% of it. Storing the model
+in its native format instead of the compact one can erase the gain entirely. Details:
+[docs/phase4_report.md](docs/phase4_report.md).
+
+![Learned filters vs the classic Bloom filter](report/figures/phase4_url_frontier.png)
 
 **Data.**
 - 211,577 unique malicious URLs (keys) and 427,381 benign URLs, split 60/20/20 after holding
@@ -102,6 +110,8 @@ Benchmarks and figures:
 ```bash
 python -m lbf.eval.benchmark experiments/configs/smoke_synthetic.yaml --overwrite   # no data needed
 python -m lbf.eval.benchmark experiments/configs/bloom_url.yaml --overwrite         # classic BF on URLs
+python -m lbf.eval.benchmark experiments/configs/lbf_url_dev.yaml --overwrite      # lbf/sandwiched/plbf/adabf, GBDT native vs compact
+python -m lbf.eval.benchmark experiments/configs/clbf_url_dev.yaml --overwrite     # clbf: FPR sweep + lambda sweep
 python -m lbf.eval.plots                                                            # report/figures/*.png
 
 python experiments/phase0_fastplbf/make_scores.py        # Phase 0 reproduction (~45 min in total)
@@ -113,9 +123,9 @@ python experiments/phase0_fastplbf/smoothing_ablation.py
 
 ```
 ├── lbf/                    the library
-│   ├── filters/            base interface, classic Bloom filter (LBF variants: Phase 4)
+│   ├── filters/            classic Bloom filter + learned variants: lbf, sandwiched, plbf, adabf, clbf
 │   ├── models/             stub, URL features, GBDT and small character models
-│   ├── optimize/           threshold / partition / cascade optimizers (Phase 4)
+│   ├── optimize/           threshold (LBF, sandwich), partition (fast PLBF DP), cascade (CLBF DP)
 │   ├── eval/               metrics, benchmark runner, plots
 │   ├── data/               download, normalization, dataset builders, guarded split loaders
 │   └── utils/              hashing (XXH3-128 double hashing), serialization framing

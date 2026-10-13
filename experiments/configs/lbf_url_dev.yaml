@@ -1,0 +1,27 @@
+# Phase 4 development run: every filter variant on the URL dataset, using the
+# GBDT size variants in both serialization formats (native vs compact).
+# Tuned on a fixed half of the validation negatives and measured on the other
+# half ("val_holdout"); the test split is never opened.
+name: lbf_url_dev
+dataset: url
+eval: {split: val}
+grid:
+  fpr: [0.001, 0.005, 0.01, 0.02, 0.05]
+seeds: [0, 1, 2]
+timing: {n_queries: 300, repeats: 1, seeds: [0]}   # live-model timing: first seed only
+models:
+  - {family: gbdt, seed: 0, params: {n_estimators: 2}, format: native}
+  - {family: gbdt, seed: 0, params: {n_estimators: 2}, format: compact}
+  - {family: gbdt, seed: 0, params: {n_estimators: 13}, format: native}
+  - {family: gbdt, seed: 0, params: {n_estimators: 13}, format: compact}
+  - {family: gbdt, seed: 0, params: {n_estimators: 56}, format: native}
+  - {family: gbdt, seed: 0, params: {n_estimators: 56}, format: compact}
+  - {family: gbdt, seed: 0, params: {n_estimators: 280}, format: native}
+  - {family: gbdt, seed: 0, params: {n_estimators: 280}, format: compact}
+runs:
+  - {variant: bloom}
+  - {variant: lbf}
+  - {variant: sandwiched}
+  - {variant: plbf, params: {segments: 1000, regions: 5}}
+  - {variant: adabf}
+output: results/lbf_url_dev.csv

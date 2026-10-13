@@ -20,5 +20,22 @@ jobs:
       - name: Install
         run: pip install -e ".[dev]"
       # Tests marked `data` are skipped automatically: CI has no datasets.
+      # Model tests skip here (no lightgbm / torch); the job below runs them.
       - name: Property tests (zero false negatives, FPR sanity, serialization)
         run: pytest -q
+
+  model-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      # CPU-only PyTorch first, so the models extra does not pull multi-GB CUDA wheels.
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev,models]"
+      - name: All tests, including GBDT, neural models and CLBF
+        run: pytest -q -rs

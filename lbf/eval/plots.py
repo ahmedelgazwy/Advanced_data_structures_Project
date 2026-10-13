@@ -210,6 +210,124 @@ def model_quality(path: Path) -> Path:
     return _save(fig, "phase3_model_quality.png")
 
 
+VARIANT_STYLE = {  # fixed colour + marker per variant (identity never depends on rank)
+    "lbf": (SERIES[0], "o", "Basic LBF"),
+    "sandwiched": (SERIES[1], "s", "Sandwiched LBF"),
+    "plbf": (SERIES[2], "D", "PLBF"),
+    "adabf": (SERIES[3], "^", "Ada-BF"),
+    "clbf": (SERIES[4], "v", "CLBF"),
+}
+
+
+def _learned_results(paths: list[Path]) -> pd.DataFrame:
+    import json
+
+    df = pd.concat([pd.read_csv(p) for p in paths if p.exists()], ignore_index=True)
+    df = df[df["eval_set"] == "val_holdout"].copy()
+    params = df["params"].map(json.loads)
+    df["lam"] = params.map(lambda p: p.get("lam", 1.0))
+    df["trees"] = df["model_config"].fillna("").map(
+        lambda s: json.loads(s)["params"]["n_estimators"] if s else 0)
+    return df[df["lam"] == 1.0]
+
+
+def learned_frontier(paths: list[Path]) -> Path:
+    """Memory vs measured FPR per variant, compact vs native models (best model size per target)."""
+    apply_style()
+    df = _learned_results(paths)
+    mean = df.groupby(["variant", "model_format", "trees", "target_fpr"], dropna=False).agg(
+        kb=("memory_bytes", lambda x: x.mean() / 1000), fpr=("fpr", "mean")).reset_index()
+    bloom = mean[mean["variant"] == "bloom"].sort_values("target_fpr")
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.6), sharey=True)
+    for ax, fmt in zip(axes, ["compact", "native"]):
+        ax.plot(bloom["fpr"], bloom["kb"], color=MUTED, linewidth=2, label="Classic Bloom filter",
+                marker="o", markersize=6, markerfacecolor=MUTED, markeredgecolor=SURFACE, markeredgewidth=2)
+        part = mean[mean["model_format"] == fmt]
+        for variant, (color, marker, label) in VARIANT_STYLE.items():
+            v = part[part["variant"] == variant]
+            if v.empty:
+                continue
+            best = v.loc[v.groupby("target_fpr")["kb"].idxmin()].sort_values("target_fpr")
+            ax.plot(best["fpr"], best["kb"], color=color, label=label,
+                    **{**_marker(color), "marker": marker})
+        ax.set_xscale("log")
+        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(_fmt_pct))
+        ax.yaxis.set_major_formatter(matplotlib.ticker.StrMethodFormatter("{x:,.0f}"))
+        ax.set_xlabel("Measured FPR on held-out validation negatives (log scale)")
+        ax.set_title(f"{fmt.capitalize()} model format")
+        ax.set_ylim(bottom=0)
+    axes[0].set_ylabel("Total memory, model + filters (KB)")
+    axes[1].legend(fontsize=8, loc="upper right")
+    fig.suptitle("Malicious URLs: learned filters vs the classic Bloom filter (GBDT, best size per target, 3 seeds)",
+                 x=0.01, ha="left", fontsize=12, fontweight="semibold")
+    fig.tight_layout()
+    return _save(fig, "phase4_url_frontier.png")
+
+
+def model_format_effect(paths: list[Path], target: float = 0.01) -> Path:
+    """Memory at one target FPR vs model size, compact vs native, one panel per variant."""
+    apply_style()
+    df = _learned_results(paths)
+    df = df[np.isclose(df["target_fpr"].astype(float), target)]
+    bloom_kb = df[df["variant"] == "bloom"]["memory_bytes"].mean() / 1000
+    variants = [v for v in VARIANT_STYLE if v in set(df["variant"]) and v != "clbf"]  # clbf picks its own depth
+    fig, axes = plt.subplots(1, len(variants), figsize=(3.3 * len(variants), 3.6), sharey=True, squeeze=False)
+    for ax, variant in zip(axes[0], variants):
+        v = df[df["variant"] == variant]
+        for i, fmt in enumerate(["compact", "native"]):
+            g = v[v["model_format"] == fmt].groupby("trees")["memory_bytes"].mean().sort_index() / 1000
+            ax.plot(g.index, g.values, color=SERIES[i], label=fmt, **{**_marker(SERIES[i]), "marker": "os"[i]})
+        ax.axhline(bloom_kb, color=MUTED, linewidth=1.5)
+        ax.text(2, bloom_kb * 1.03, f"classic BF {bloom_kb:,.0f} KB", fontsize=7.5, color=INK_2)
+        ax.set_xscale("log")
+        ax.set_xticks([2, 13, 56, 280], ["2", "13", "56", "280"])
+        ax.set_xlabel("GBDT trees")
+        ax.set_title(VARIANT_STYLE[variant][2], fontsize=10)
+        ax.set_yscale("log")
+        ax.yaxis.set_major_formatter(matplotlib.ticker.StrMethodFormatter("{x:,.0f}"))
+    axes[0][0].set_ylabel(f"Total memory at {target:.0%} target FPR (KB, log)")
+    axes[0][0].legend(fontsize=8, loc="upper left")
+    fig.suptitle("The model's storage format decides whether a learned filter beats the classic one",
+                 x=0.01, ha="left", fontsize=12, fontweight="semibold")
+    fig.tight_layout()
+    return _save(fig, "phase4_url_model_format.png")
+
+
+def clbf_tradeoff(path: Path, target: float = 0.001) -> Path:
+    """CLBF lambda sweep: memory vs expected trees evaluated per negative query (reject cost)."""
+    import json
+
+    apply_style()
+    df = pd.read_csv(path)
+    df = df[(df["eval_set"] == "val_holdout") & np.isclose(df["target_fpr"].astype(float), target)].copy()
+    df["lam"] = df["params"].map(lambda s: json.loads(s).get("lam", 1.0))
+    df["trees"] = df["details"].map(lambda s: json.loads(s).get("expected_trees", np.nan))
+    fig, ax = plt.subplots(figsize=(6.6, 4.0))
+    for i, fmt in enumerate(["compact", "native"]):
+        part = df[df["model_format"] == fmt].groupby("lam").agg(kb=("memory_bytes", lambda x: x.mean() / 1000),
+                                                                trees=("trees", "mean")).reset_index()
+        part = part.sort_values("trees")
+        ax.plot(part["trees"], part["kb"], color=SERIES[i], label=f"CLBF, {fmt} model",
+                **{**_marker(SERIES[i]), "marker": "os"[i]})
+        # λ values that give the same plan share one label
+        part["key"] = list(zip(part["trees"].round(3), part["kb"].round(1)))
+        for (x, y), grp in part.groupby("key", sort=False):
+            label = "λ=" + ", ".join(f"{v:g}" for v in sorted(grp["lam"]))
+            ax.annotate(label, (x, y), textcoords="offset points", xytext=(6, 6 if i == 0 else -12),
+                        fontsize=7.5, color=INK_2)
+    ax.set_xscale("symlog", linthresh=0.1)
+    ax.set_xlim(-0.01, 20)
+    ax.xaxis.set_major_formatter(matplotlib.ticker.StrMethodFormatter("{x:g}"))
+    ax.set_xlabel("Expected trees evaluated per negative query (reject cost, symlog scale)")
+    ax.set_ylabel(f"Total memory at {target:.1%} target FPR (KB)")
+    ax.yaxis.set_major_formatter(matplotlib.ticker.StrMethodFormatter("{x:,.0f}"))
+    ax.set_ylim(bottom=0)
+    ax.legend(fontsize=8)
+    ax.set_title("CLBF: trading memory for faster rejection (λ sweep, 280-tree GBDT)")
+    fig.tight_layout()
+    return _save(fig, "phase4_clbf_lambda.png")
+
+
 def main() -> None:
     results = {name: REPO_ROOT / "results" / f"bloom_{key}.csv" for key, name in [("url", "Malicious URLs"), ("words", "English words")]}
     results = {k: v for k, v in results.items() if v.exists()}
@@ -220,6 +338,12 @@ def main() -> None:
     if results:
         made.append(bloom_frontier(results))
         made.extend(bloom_shift_invariance(p, label) for label, p in results.items())
+    learned = [REPO_ROOT / "results" / "lbf_url_dev.csv", REPO_ROOT / "results" / "clbf_url_dev.csv"]
+    if learned[0].exists():
+        made.append(learned_frontier(learned))
+        made.append(model_format_effect(learned))
+    if learned[1].exists():
+        made.append(clbf_tradeoff(learned[1]))
     try:
         made.append(url_artifacts())
     except FileNotFoundError:

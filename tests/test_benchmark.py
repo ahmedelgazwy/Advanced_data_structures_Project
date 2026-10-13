@@ -79,7 +79,42 @@ def test_val_split_evaluation_does_not_touch_the_guard(tiny_dataset, tmp_path, m
     assert not log.exists()
 
 
+def test_learned_variants_run_end_to_end_with_caches(tiny_dataset, tmp_path, monkeypatch):
+    monkeypatch.setenv("LBF_ACCESS_LOG", str(tmp_path / "access.log"))
+    cfg = _cfg(tmp_path, dataset=tiny_dataset, seeds=[0, 1], grid={"fpr": [0.02]},
+               model={"family": "hash_stub", "seed": 3}, timing={"n_queries": 200, "repeats": 1, "seeds": [0]},
+               runs=[{"variant": "bloom"}, {"variant": "lbf"}, {"variant": "sandwiched"},
+                     {"variant": "plbf", "params": {"segments": 50, "regions": 4}}, {"variant": "adabf"}])
+    df = run_config(cfg)
+    assert sorted(df["variant"].unique()) == ["adabf", "bloom", "lbf", "plbf", "sandwiched"]
+    assert set(df["eval_set"]) == {"val_holdout"} and (df["false_negatives"] == 0).all()
+    learned = df[df["variant"] != "bloom"]
+    assert (learned["model_bytes"] > 0).all() and (learned["memory_bytes"] > learned["model_bytes"]).all()
+    # timing runs only for the seeds listed in timing.seeds
+    assert df[df["seed"] == 0]["mean_query_ns"].notna().all() and df[df["seed"] == 1]["mean_query_ns"].isna().all()
+    cache = tmp_path / "data" / "cache"
+    assert any(cache.glob("models/*.bin")) and any(cache.glob("scores/*/*.npy"))
+    again = run_config(cfg, overwrite=True)  # second run reuses the caches and gives identical filters
+    assert again["memory_bytes"].tolist() == df["memory_bytes"].tolist()
+
+
+def test_learned_variant_without_a_model_is_rejected(tmp_path):
+    with pytest.raises(ValueError, match="model"):
+        run_config(_cfg(tmp_path, variant="lbf"))
+
+
 def test_real_dataset_requires_preparation(tmp_path, monkeypatch):
     monkeypatch.setenv("LBF_DATA_DIR", str(tmp_path / "nothing"))
     with pytest.raises(FileNotFoundError, match="prepare"):
         benchmark.load_data({"dataset": "url", "name": "x", "eval": {"split": "val"}})
+
+
+def test_cascaded_filter_runs_in_the_benchmark(tiny_dataset, tmp_path, monkeypatch):
+    pytest.importorskip("lightgbm")
+    monkeypatch.setenv("LBF_ACCESS_LOG", str(tmp_path / "access.log"))
+    cfg = _cfg(tmp_path, dataset=tiny_dataset, variant="clbf", seeds=[0], grid={"fpr": [0.02], "lam": [1.0, 0.5]},
+               model={"family": "gbdt", "params": {"n_estimators": 8, "num_leaves": 7}, "format": "compact"},
+               timing={"n_queries": 50, "repeats": 1})
+    df = run_config(cfg)
+    assert len(df) == 2 and (df["false_negatives"] == 0).all()
+    assert df["details"].str.contains('"depth"').all()

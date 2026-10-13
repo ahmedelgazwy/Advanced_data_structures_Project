@@ -91,6 +91,64 @@ class GBDTModel(Model):
             scores = 1.0 / (1.0 + np.exp(-raw))
         return np.clip(np.asarray(scores, dtype=np.float64), 0.0, 1.0)
 
+    def staged_raw_scores(self, xs: Sequence[Key], d: int | None = None) -> np.ndarray:
+        """Raw (logit) score after each of the first d trees, shape (len(xs), d).
+
+        Column j-1 is the raw score of the j-tree prefix (initial bias included), so
+        sigmoid(column j-1) equals `score_prefix_batch(xs, j)`. Used by the cascaded
+        LBF, which reads one tree per stage.
+        """
+        d = self.num_trees if d is None else int(d)
+        if not 1 <= d <= self.num_trees:
+            raise ValueError("prefix must be an integer in [1, num_trees]")
+        if self._trees is None:
+            self._export_trees()
+        out = np.zeros((len(xs), d), dtype=np.float64)
+        if not len(xs):
+            return out
+        x = url_features([to_bytes(v).decode("utf-8") for v in xs]).to_numpy()
+        raw = np.zeros(len(xs), dtype=np.float64)
+        for j, (splits, leaves) in enumerate(self._trees[:d]):
+            nodes = np.full(len(xs), 0 if len(splits) else -1, dtype=np.int32)
+            while (nodes >= 0).any():
+                active = np.flatnonzero(nodes >= 0)
+                branch = splits[nodes[active]]
+                values = x[active, branch["feature"]]
+                missing = np.isnan(values) | (((branch["flags"] & 2) != 0) & (values == 0))
+                left = np.where(missing, (branch["flags"] & 1) != 0, values <= branch["threshold"])
+                nodes[active] = np.where(left, branch["left"], branch["right"])
+            raw += leaves[-nodes - 1]
+            out[:, j] = raw
+        return out
+
+    def truncate(self, d: int) -> "GBDTModel":
+        """A model made of the first d trees (same format as this one)."""
+        if not 1 <= int(d) <= self.num_trees:
+            raise ValueError("prefix must be an integer in [1, num_trees]")
+        model = GBDTModel(self.seed, int(d), self.num_leaves, self.learning_rate)
+        if self._booster is not None:
+            import lightgbm as lgb
+
+            model._booster = lgb.Booster(model_str=self._booster.model_to_string(num_iteration=int(d)))
+        if self._trees is not None:
+            model._trees = self._trees[: int(d)]
+        model._format = self._format
+        return model
+
+    def prefix_sizes(self, fmt: str | None = None) -> np.ndarray:
+        """Serialized bytes of the 1-, 2-, ..., T-tree prefix models in `fmt`."""
+        fmt = fmt or self._format
+        if fmt == "native":
+            if self._booster is None:
+                raise ValueError("a compact-only model has no native LightGBM dump")
+            header = len(pack_header(self.MAGIC, self.VERSION))
+            return np.array([header + len(self._booster.model_to_string(num_iteration=d).encode("utf-8"))
+                             for d in range(1, self.num_trees + 1)])
+        if self._trees is None:
+            self._export_trees()
+        tree_sizes = [_TREE_HEADER.size + s.nbytes + leaves.nbytes for s, leaves in self._trees]
+        return len(pack_header(self.COMPACT_MAGIC, self.VERSION)) + 4 + np.cumsum(tree_sizes)
+
     def _export_trees(self) -> None:
         trees = []
         dump = self._booster.dump_model()
