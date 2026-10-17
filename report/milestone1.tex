@@ -1,0 +1,294 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,booktabs,array,tabularx}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\newcommand{\Oh}{\mathcal{O}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\hypersetup{pdftitle={COSC 520 Project Milestone 1: Learned Bloom Filters},
+  pdfauthor={Ruben Ispiryan and Ahmed Elgazwy}}
+
+\begin{document}
+\begin{center}
+  {\large COSC 520 --- Advanced Algorithms}\par
+  {\Large\bfseries Project Milestone 1}\par
+  {\large Learned Bloom Filters}\par
+  Ruben Ispiryan \qquad Ahmed Elgazwy\par
+  October 16, 2026\par
+  {\small\url{https://github.com/ahmedelgazwy/Advanced_data_structures_Project}}
+\end{center}
+
+\section{Project overview}
+A Bloom filter (BF) stores a set in a bit array. It can accept an item outside the set.
+This error is a false positive. It must not reject a stored item, which would be a false negative.
+
+A learned Bloom filter (LBF) uses classifier scores to reduce backup-filter memory
+\cite{kraska,mitzenmacher}. This project compares memory, false-positive rate (FPR),
+query cost and algorithm complexity. Malicious URLs are keys. Benign URLs are negative
+queries. This report analyzes six methods and gives existing validation results.
+
+\section{Algorithms analyzed}
+\textbf{Classical BF.} The filter allocates $m$ bits. It sets $k$ positions for each key.
+A query checks the same positions. A zero bit causes rejection. Otherwise, the filter
+accepts the query. One XXH3-128 hash supplies the double-hashing probes. No classifier is needed.
+
+\textbf{Basic LBF.} A fixed classifier assigns scores. The builder selects a threshold
+$\tau$ from validation data. A backup BF stores keys with scores below this threshold.
+A query with score at least $\tau$ is accepted. Other queries use the backup filter.
+The threshold search reduces backup memory subject to an estimated FPR target \cite{kraska}.
+
+\textbf{Sandwiched LBF.} An initial BF stores all keys before the basic LBF.
+The builder selects the threshold and the sizes of both filters.
+The intended query procedure checks the initial filter before model evaluation.
+The current code evaluates the model first. Thus, initial rejection does not yet
+avoid model evaluation \cite{mitzenmacher}.
+
+\textbf{Adaptive LBF (Ada-BF).} One bit array serves several score groups.
+Each group uses a different number of probes. Groups with higher scores use fewer
+probes. The builder searches group parameters and array size. A query checks its
+group's probes. A group with zero probes accepts every query \cite{adabf}.
+
+\textbf{Partitioned / Fast PLBF.} The builder divides scores into $N$ segments.
+A dynamic program (DP) combines these segments into $r$ regions.
+Each region has a separate BF. A query uses its score to select one region.
+The code uses Fast PLBF to reuse the DP table. It supports either a target FPR
+or a backup-memory limit \cite{plbf,fastplbf}.
+
+\textbf{Cascaded LBF (CLBF).} The builder selects the first $d$ trees of a larger
+boosting model. Each stage has a trunk filter. Branch filters and final-region
+filters complete the query routes. A DP selects the model depth and filter sizes.
+The current code evaluates all $d$ trees before it selects a route.
+A zero-depth plan uses only a classical BF \cite{clbf}.
+
+\newpage
+\section{Algorithm complexity}
+\textbf{Notation.} There are $n$ keys and $v$ validation negatives. Let $t=n+v$.
+The cost $C$ includes feature extraction and model evaluation for one query.
+The cost $H$ includes key encoding and one hash calculation. The model uses $s$ bits.
+Filter $i$ uses $m_i$ bits and $k_i$ probes. The target FPR is $F$.
+
+PLBF uses $N$ segments and $r$ regions. Ada-BF uses $g$ groups.
+CLBF considers $D$ trees and retains $d\leq D$ trees. The retained model uses $s_d$ bits.
+CLBF uses $P$ discrete levels for trunk-filter FPR. The value $k_{\max}$ bounds
+probes per CLBF filter.
+
+The bounds assume fixed-width arithmetic and constant-time bit access.
+Hash cost depends on key length. Table~\ref{tab:complexity} gives query bounds for
+one item. The model is already trained. Search bounds exclude model evaluation,
+format conversion and filter construction unless stated otherwise.
+The text below identifies paper results and bounds from this code \cite{repo}.
+
+\begin{table}[ht]
+\centering
+\caption{Memory, time and main trade-offs. Query expressions are worst-case
+$\Oh$ bounds. Memory includes the stored model and filter data.}
+\label{tab:complexity}
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabularx}{\textwidth}{@{}L{0.75in}L{0.99in}L{1.15in}L{1.10in}L{0.83in}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Method & Memory (bits) & Construction / search & Query work & Advantage & Limitation\\
+\midrule
+Classical BF & $m+\Oh(1)$\newline Bitmap:\newline $\Theta(n\log(1/F))$ &
+$\Oh(m+nk)$ construction, plus hash cost & $H+k$ &
+No model cost & Ignores patterns in keys\\[3pt]
+Basic LBF & $s+m_b$\newline $+\Oh(1)$ &
+$\Oh(t\log(t+1))$ threshold search & $C+H+k_b$ &
+Smaller backup & Model runs for every query\\[3pt]
+Sandwiched & $s+m_0+m_b$\newline $+\Oh(1)$ &
+$\Oh(t\log(t+1))$ threshold search & $C+2H$\newline ${}+k_0+k_b$ &
+Initial filter can reject & Current code still runs model first\\[3pt]
+Ada-BF & $s+m+\Oh(g)$ &
+Group search and bisection. See Eq.~\eqref{eq:ada}. &
+$C+\log(g+1)$\newline ${}+H+K_j$ &
+Shared array. Probes depend on score. & Groups affect the same array\\[3pt]
+PLBF / Fast PLBF & $s+\sum_i m_i$\newline $+\Oh(r)$ &
+Fast: $\Oh(N^2r)$.
+Original: $\Oh(N^3r)$.
+Add $\Oh(t\log(N+1))$ for segments. &
+$C+\log(r+1)$\newline ${}+H+k_i$ &
+Separate size per region & DP cost. Full model remains.\\[3pt]
+CLBF & $s_d+\sum_i m_i$\newline $+\Oh(d+r)$ &
+Paper's core DP: $\Oh(DPr+DP^2)$ per threshold vector.
+Code: Eq.~\eqref{eq:clbf}. &
+$C_d$\newline ${}+(d+1)(H+k_{\max})$\newline ${}+r$ (current) &
+Selects number of stored trees & Needs stage scores. Runs all stored trees.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Memory and construction.} A BF with $a$ keys and FPR $f$ needs approximately
+\[
+ B(a,f)=\frac{a\ln(1/f)}{(\ln 2)^2}\quad\text{bits},
+ \qquad k\approx\log_2(1/f).
+\]
+This formula estimates size. It does not guarantee the exact FPR \cite[Sec.~2.1]{clbf}.
+Memory counts all bytes in the saved filter, including model data and headers.
+It does not measure runtime RAM. For actual filter populations $a_i$, construction
+costs $\Oh(\sum_i m_i+\sum_i a_i k_i)$, plus hash cost and key selection.
+Boundary copies increase $a_i$. CLBF can store a key in several trunk filters.
+
+\newpage
+\subsection{Basis of the time bounds}
+\textbf{Basic and sandwiched LBF.} The code sorts scores and calculates counts for
+at most $n+1$ thresholds. These operations cost $\Oh(t\log(t+1))$.
+The score arrays and counts use $\Oh(t)$ space.
+For basic LBF, estimated FPR is $p+(1-p)f_b$.
+Here, $p$ is the model's acceptance rate on validation negatives.
+For sandwiched LBF, the estimate is $f_0[p+(1-p)f_b]$.
+The filter-size rule comes from Mitzenmacher \cite[Eq.~(2)]{mitzenmacher}.
+The code keeps model size fixed during each search.
+
+\textbf{Ada-BF.} Let $G$ be the number of candidate group configurations.
+Let $g_{\max}$ be their maximum group count.
+The cost $Q(v,g_{\max})$ bounds the quantile calculation for these configurations.
+The value $E$ bounds the number of steps that double the upper size limit.
+The code then uses 64 bisection steps. Its search cost is
+\begin{equation}
+\Oh\!\left(G\left[Q(v,g_{\max})+t\log(g_{\max}+1)+(E+64)g_{\max}\right]\right).
+\label{eq:ada}
+\end{equation}
+The FPR model comes from Ada-BF \cite{adabf}. The search bound comes from the code.
+An exact general bound for NumPy's quantile routine is not established here.
+Threshold adjustment adds $\Oh(t\log(t+1)+g\log(t+1))$.
+The code generates $K_{\max}$ positions per key before it removes unused probes.
+This costs $\Oh(nK_{\max}+m)$, plus group lookup and hash cost.
+
+\textbf{PLBF.} The original general algorithm rebuilds a DP for each possible
+last-region boundary. The paper gives $\Oh(N^3r)$ \cite[Appendix~C]{plbf}.
+Fast PLBF reuses one $\Oh(N^2r)$ table. Later size allocation costs $\Oh(Nr^2)$.
+For $r\leq N$, the total is $\Oh(N^2r)$ \cite[Sec.~3, Appendix~B]{fastplbf}.
+The code uses $\Oh(Nr)$ DP space. Threshold adjustment and region selection add
+$\Oh(t\log(t+1)+r\log(t+1)+n\log(r+1)+nr)$ before filter construction.
+These results do not prove the best continuous partition for every score distribution.
+The code does not implement Fast PLBF++.
+
+\textbf{CLBF.} The paper gives $\Oh(DPr+DP^2)$ for its main DP \cite[Sec.~5.1]{clbf}.
+This bound assumes fixed thresholds and available statistics.
+The code also sorts scores and calculates statistics and region partitions at each stage.
+It adjusts terminal FPR values with water-filling.
+For $A=6$ threshold vectors, a conservative bound for these operations is
+\begin{equation}
+\begin{split}
+\Oh\bigl(&Dv\log(v+1)
+ +(A+1)D[t\log(N+1)+rN^2+Pr+P^2]\\
+ &{}+(A+1)(D+r)^2\bigr).
+\end{split}
+\label{eq:clbf}
+\end{equation}
+The region DP contributes $rN^2$ per stage.
+Each water-filling pass checks up to $D+r$ regions.
+At most $D+r$ passes give the quadratic term.
+The extra statistics pass checks a PLBF alternative.
+Space, including input scores, is $\Oh(tD+Dr+DP+N^2+Nr)$.
+Model evaluation, prefix serialization, time calibration and filter construction add costs.
+Current queries evaluate all retained trees before route selection.
+They also scan the final regions. For $d=0$, the classical BF bound applies.
+
+\subsection{Why stored keys are not rejected}
+Each filter stores the data needed for every key's query route.
+Backup filters cover model misses. PLBF stores each key in its region.
+Ada-BF uses nested probes. CLBF stores each key in the required trunk and terminal filters.
+The code fixes the model format before construction.
+Keys near a score boundary receive coverage on both routes.
+This protection requires score changes within the configured margin.
+It does not cover arbitrary model changes.
+FPR estimates require representative negatives and standard hash assumptions.
+Products of filter FPR values also require suitable independence assumptions.
+A query-distribution change can increase FPR without causing false negatives.
+
+\newpage
+\section{Implementation and validation results}
+All planned BF variants and optimizers are implemented and development-tested.
+The data and model code includes URL normalization, guarded data splits,
+GBDT and character models, and native and compact model formats.
+Neural-model evaluation remains a small pilot.
+Table~\ref{tab:results} uses committed CSV results. No new experiments were run.
+
+\begin{table}[ht]
+\centering
+\caption{\textbf{Development/validation results --- not final held-out test results.}
+Every row has a 1\% target FPR. Measured FPR is a separate value.}
+\label{tab:results}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Method & Memory (KB) & Measured validation FPR\\
+\midrule
+Classical BF & 253.5 & 0.9835\%\\
+Basic LBF & 111.0 & 0.9775\%\\
+Sandwiched LBF & 111.0 & 1.0033\%\\
+PLBF / Fast PLBF & 93.3 & 1.0204\%\\
+Ada-BF & 94.8 & 1.0093\%\\
+CLBF & 90.8 & 1.0487\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The values are means across hash seeds 0, 1 and 2.
+The runs use 211,577 keys and 38,873 validation negatives.
+The model seed is zero. Parameter selection uses the other validation half.
+Each learned method uses its smallest-memory compact GBDT candidate.
+This choice uses build-time memory, not measured FPR.
+Four methods store 13 trees. CLBF stores four trees from a 280-tree candidate, with $\lambda=1$.
+One KB equals 1,000 bytes.
+
+The full CLBF candidate uses 222,889 bytes. Its stored prefix uses 3,193 bytes.
+Total filter memory includes only the stored prefix.
+The two development CSVs contain 535 rows. All rows record zero false negatives.
+These results do not establish robustness or faster rejection through early exits.
+They do not measure variation across model-training seeds.
+
+The latest full test suite recorded \textbf{159 passed and 2 skipped}.
+The skipped tests compare the optimizer with upstream FastPLBF.
+They require the upstream checkout and generated Phase~0 scores.
+Those files are absent. This report reuses the existing test result.
+
+\newpage
+\begin{thebibliography}{9}
+\small\raggedright
+\bibitem{kraska}
+T.~Kraska, A.~Beutel, E.~H.~Chi, J.~Dean, and N.~Polyzotis.
+\emph{The Case for Learned Index Structures}. SIGMOD, 2018.
+Sec.~5. \url{https://arxiv.org/abs/1712.01208v3}.
+
+\bibitem{mitzenmacher}
+M.~Mitzenmacher.
+\emph{A Model for Learned Bloom Filters, and Optimizing by Sandwiching}.
+NeurIPS, 2018. Complete version: arXiv:1901.00902v1, 2019.
+\url{https://arxiv.org/abs/1901.00902v1}.
+
+\bibitem{adabf}
+Z.~Dai and A.~Shrivastava.
+\emph{Adaptive Learned Bloom Filter (Ada-BF): Efficient Utilization of the Classifier
+with Application to Real-Time Information Filtering on the Web}.
+NeurIPS, 2020.
+\href{https://proceedings.neurips.cc/paper_files/paper/2020/hash/86b94dae7c6517ec1ac767fd2c136580-Abstract.html}{Official proceedings entry}.
+
+\bibitem{plbf}
+K.~Vaidya, E.~Knorr, T.~Kraska, and M.~Mitzenmacher.
+\emph{Partitioned Learned Bloom Filters}. arXiv:2006.03176v2, 2020.
+Sec.~3.3.2 and Appendix~C. \url{https://arxiv.org/abs/2006.03176v2}.
+
+\bibitem{fastplbf}
+A.~Sato and Y.~Matsui.
+\emph{Fast Partitioned Learned Bloom Filter}. NeurIPS, 2023.
+Sec.~3 and Appendix~B. \url{https://arxiv.org/abs/2306.02846v3}.
+
+\bibitem{clbf}
+A.~Sato and Y.~Matsui.
+\emph{Cascaded Learned Bloom Filter for Optimizing Model--Filter Size Balance and
+Fast Rejection}. arXiv:2502.03696v2, 2026.
+Secs.~2.1 and 4--5. \url{https://arxiv.org/abs/2502.03696v2}.
+
+\bibitem{repo}
+\emph{Learned Bloom Filters: project repository}, 2026.
+Code: \path{lbf/filters/}, \path{lbf/optimize/}, and \path{lbf/models/gbdt.py}.
+Detailed analysis: \path{docs/milestone1_analysis.md}.
+Results: \path{results/lbf_url_dev.csv} and \path{results/clbf_url_dev.csv}.
+\url{https://github.com/ahmedelgazwy/Advanced_data_structures_Project}.
+\end{thebibliography}
+\end{document}

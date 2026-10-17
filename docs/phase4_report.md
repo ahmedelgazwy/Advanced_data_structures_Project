@@ -8,7 +8,8 @@
   (fast PLBF), Ada-BF and CLBF. There are 161 tests in total.
   - They include property tests that no key is ever lost, under lossy compact models, under
     batch-vs-single score drift, and with heavily tied scores.
-  - All 525 benchmark rows have **zero false negatives**, and measured FPR is on target.
+  - All 535 committed benchmark rows (495 in `lbf_url_dev.csv`, 40 in `clbf_url_dev.csv`)
+    have **zero false negatives**, and measured FPR is on target.
 - **PLBF reproduces the authors' Fast PLBF exactly** (identical partitions and FPRs) and is
   about 20× faster.
 - **CLBF is a port of the authors' C++ optimizer.** The port exposed a normalisation flaw in the
@@ -31,7 +32,10 @@
   training negatives. For each variant and target, the smallest-memory size is shown. Memory is
   known at build time, so this choice does not use the evaluation half.
 - Results are means of 3 hash seeds.
-- CLBF uses prefixes of the 280-tree model and chooses its own depth d (λ = 1).
+- CLBF uses a 280-tree candidate model and stores only its chosen depth-d prefix (λ = 1).
+  At 1% with compact storage, the candidate is 222,889 bytes, but the retained 4-tree model
+  is 3,193 bytes. CSV `model_bytes` records the candidate; `details.model_bytes` records the
+  stored prefix. Total `memory_bytes` counts the stored prefix and all filters.
 - Memory is real serialized bytes: model + every Bloom filter.
 
 **Total memory (KB), compact model format:**
@@ -57,8 +61,10 @@ Findings:
 1. **Small models win on this dataset.**
    - The best size is 13 trees at 0.1–1% and 2 trees at 2–5%.
    - At 56+ trees the model costs more than it saves.
-   - In native format, only the 2-tree model pays off, and 56- and 280-tree models make every
-     variant *worse than the classic filter*.
+   - In native format, 2 trees gives the smallest memory for the four fixed-depth variants,
+     but 13 trees also beats the classic filter at every target (e.g. PLBF: 131.6 KB vs
+     253.5 KB at 1%). The 56-tree native models lose at 0.5–5% but still beat it at 0.1%;
+     280-tree native models lose at every target. CLBF instead stores a selected prefix.
    - This is the native-vs-compact experiment we agreed on. It is a direct motivation for idea 1
      (compression-aware optimization).
 2. **CLBF wins, but by only 2–4% over PLBF on URLs.** The CLBF paper reports up to 17–24% on its
