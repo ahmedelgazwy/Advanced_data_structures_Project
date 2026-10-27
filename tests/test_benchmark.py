@@ -118,3 +118,9 @@ def test_cascaded_filter_runs_in_the_benchmark(tiny_dataset, tmp_path, monkeypat
     df = run_config(cfg)
     assert len(df) == 2 and (df["false_negatives"] == 0).all()
     assert df["details"].str.contains('"depth"').all()
+    # Top-level memory describes what CLBF actually retains, not its candidate.
+    import json
+    for row in df.to_dict('records'):
+        details = json.loads(row['details'])
+        assert row['model_bytes'] == details['model_bytes']
+        assert row['model_bytes'] <= details['candidate_model_bytes']
