@@ -42,6 +42,19 @@ def _parse(url: str):
         return None
 
 
+def url_features_one(url: str) -> np.ndarray:
+    """One float32 feature row, in `url_features` order, without pandas overhead."""
+    parsed = _parse(url)
+    host = parsed.hostname if parsed is not None else None
+    return np.asarray([
+        len(url), *(url.count(ch) for ch in SPECIAL),
+        int(host is not None and re.search(re.escape(host), url) is not None),
+        int(parsed is not None and parsed.scheme == "https"),
+        sum(c.isnumeric() for c in url), sum(c.isalpha() for c in url),
+        int(SHORTENERS.search(url) is not None), int(IP.search(url) is not None),
+    ], dtype=np.float32)
+
+
 def url_features(urls: list[str]) -> pd.DataFrame:
     """The 20 lexical features of the CLBF URL preprocessing, one row per URL."""
     s = pd.Series(urls, dtype=str)

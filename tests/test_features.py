@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from lbf.models.features import url_features
+from lbf.models.features import url_features, url_features_one
 
 
 def test_url_features_match_phase0_values_and_are_deterministic():
@@ -34,3 +34,18 @@ def test_url_features_empty_batch_keeps_schema():
     assert empty.shape == (0, 20)
     assert empty.columns.tolist() == url_features(["example.com"]).columns.tolist()
     assert (empty.dtypes == np.float32).all()
+
+
+def test_scalar_features_match_batch_on_generated_and_unusual_urls():
+    from hypothesis import given, settings, strategies as st
+
+    @given(st.text(max_size=300))
+    @settings(max_examples=150, deadline=None)
+    def check(url):
+        np.testing.assert_array_equal(url_features_one(url), url_features([url]).to_numpy()[0])
+
+    check()
+    for url in ["", "http://[broken", "https://éxample.com/１２٣", "/////", "HTTPS://a.COM?a=2", "bit.ly/a"]:
+        row = url_features_one(url)
+        assert row.dtype == np.float32 and row.shape == (20,)
+        np.testing.assert_array_equal(row, url_features([url]).to_numpy()[0])

@@ -125,3 +125,31 @@ def test_gbdt_prefix_matches_lightgbm_and_compact(training_urls):
     for invalid in (0, -1, model.num_trees + 1, 1.5, True):
         with pytest.raises(ValueError, match="prefix"):
             model.score_prefix_batch([], invalid)
+
+
+@pytest.mark.parametrize("fmt", ["native", "compact"])
+def test_scalar_and_lazy_scores_match_every_batch_prefix(training_urls, fmt):
+    keys, negatives = training_urls
+    fitted = GBDTModel(seed=7, n_estimators=13, num_leaves=7).fit(keys, negatives)
+    model = GBDTModel.from_bytes(fitted.to_bytes(fmt))
+    blob = model.to_bytes()
+    queries = keys + negatives + ["", "http://[broken", "https://éxample.com/１２٣", b"bit.ly/a"]
+    staged = model.staged_raw_scores(queries)
+    np.testing.assert_allclose([list(model.iter_raw_scores(x)) for x in queries], staged, rtol=0, atol=1e-12)
+    for d in range(1, model.num_trees + 1):
+        np.testing.assert_allclose([model.score_prefix(x, d) for x in queries],
+                                   model.score_prefix_batch(queries, d), rtol=0, atol=1e-12)
+    assert model.to_bytes() == blob  # inference caches do not change the representation
+    for invalid in (0, -1, model.num_trees + 1, 1.5, True):
+        with pytest.raises(ValueError, match="prefix"):
+            model.score_prefix("x", invalid)
+
+
+def test_scalar_scoring_does_not_use_pandas(training_urls, monkeypatch):
+    import lbf.models.gbdt as module
+
+    model = GBDTModel(n_estimators=3).fit(*training_urls)
+    def fail(*args, **kwargs):
+        raise AssertionError("scalar scoring invoked the batch feature extractor")
+    monkeypatch.setattr(module, "url_features", fail)
+    assert np.isfinite(model.score("example.com"))

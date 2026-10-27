@@ -8,7 +8,7 @@ from typing import Sequence
 import numpy as np
 
 from lbf.models.base import Model
-from lbf.models.features import url_features
+from lbf.models.features import url_features, url_features_one
 from lbf.utils.hashing import Key, to_bytes
 from lbf.utils.serialization import check_header, pack_header
 
@@ -32,6 +32,7 @@ class GBDTModel(Model):
         self.learning_rate = learning_rate
         self._booster = None
         self._trees = None
+        self._scalar_trees = None
         self._format = "native"
 
     def fit(self, keys: Sequence[Key], negatives: Sequence[Key]) -> "GBDTModel":
@@ -50,6 +51,7 @@ class GBDTModel(Model):
         model.fit(x, y)
         self._booster = model.booster_
         self._trees = None
+        self._scalar_trees = None
         self._format = "native"
         return self
 
@@ -63,7 +65,39 @@ class GBDTModel(Model):
         return self._booster.num_trees() if self._booster is not None else len(self._trees)
 
     def score_prefix(self, x: Key, d: int) -> float:
-        return float(self.score_prefix_batch([x], d)[0])
+        raw = 0.0
+        for raw in self.iter_raw_scores(x, d):
+            pass
+        return float(1.0 / (1.0 + np.exp(-raw)))
+
+    def score(self, x: Key) -> float:
+        return self.score_prefix(x, self.num_trees)
+
+    def iter_raw_scores(self, x: Key, d: int | None = None):
+        """Yield prefix logits lazily, extracting features only on the first advance.
+
+        Native and exported models use the same numerical trees. Each advance
+        evaluates one additional tree, including the initial bias in tree one.
+        """
+        d = self.num_trees if d is None else d
+        if isinstance(d, bool) or not isinstance(d, (int, np.integer)) or not 1 <= d <= self.num_trees:
+            raise ValueError("prefix must be an integer in [1, num_trees]")
+        if self._trees is None:
+            self._export_trees()
+        if self._scalar_trees is None:
+            self._scalar_trees = [(s.tolist(), leaves.tolist()) for s, leaves in self._trees]
+        features = url_features_one(to_bytes(x).decode("utf-8"))
+        raw = 0.0
+        for splits, leaves in self._scalar_trees[:d]:
+            node = 0 if splits else -1
+            while node >= 0:
+                feature, flags, threshold, left, right = splits[node]
+                value = float(features[feature])
+                missing = np.isnan(value) or (flags & 2 and value == 0)
+                go_left = bool(flags & 1) if missing else value <= threshold
+                node = left if go_left else right
+            raw += leaves[-node - 1]
+            yield raw
 
     def score_prefix_batch(self, xs: Sequence[Key], d: int) -> np.ndarray:
         """Probability after the first d boosting trees, including the initial bias."""
