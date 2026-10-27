@@ -73,6 +73,22 @@ class SandwichedLBF(LearnedFilter):
             return False
         return score >= self.threshold or self.backup.contains(x)
 
+    def contains(self, x: Key) -> bool:
+        if not self.initial.contains(x):
+            return False
+        return self.model.score(x) >= self.threshold or self.backup.contains(x)
+
+    def contains_batch(self, xs: Sequence[Key]) -> np.ndarray:
+        xs = list(xs)
+        out = self.initial.contains_batch(xs)
+        active = np.flatnonzero(out)
+        if active.size:
+            scores = self.model.score_batch([xs[i] for i in active])
+            ask = active[scores < self.threshold]
+            if ask.size:
+                out[ask] = self.backup.contains_batch([xs[i] for i in ask])
+        return out
+
     def contains_scored_batch(self, xs: Sequence[Key], scores: np.ndarray) -> np.ndarray:
         out = self.initial.contains_batch(xs)
         scores = np.asarray(scores)

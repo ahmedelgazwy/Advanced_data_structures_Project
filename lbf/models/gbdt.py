@@ -140,20 +140,36 @@ class GBDTModel(Model):
         out = np.zeros((len(xs), d), dtype=np.float64)
         if not len(xs):
             return out
-        x = url_features([to_bytes(v).decode("utf-8") for v in xs]).to_numpy()
+        x = self.features_batch(xs)
         raw = np.zeros(len(xs), dtype=np.float64)
-        for j, (splits, leaves) in enumerate(self._trees[:d]):
-            nodes = np.full(len(xs), 0 if len(splits) else -1, dtype=np.int32)
-            while (nodes >= 0).any():
-                active = np.flatnonzero(nodes >= 0)
-                branch = splits[nodes[active]]
-                values = x[active, branch["feature"]]
-                missing = np.isnan(values) | (((branch["flags"] & 2) != 0) & (values == 0))
-                left = np.where(missing, (branch["flags"] & 1) != 0, values <= branch["threshold"])
-                nodes[active] = np.where(left, branch["left"], branch["right"])
-            raw += leaves[-nodes - 1]
+        for j in range(d):
+            raw += self.tree_raw_scores(x, j)
             out[:, j] = raw
         return out
+
+    def features_batch(self, xs: Sequence[Key]) -> np.ndarray:
+        """Extract reusable feature rows for incremental batch tree evaluation."""
+        return url_features([to_bytes(v).decode("utf-8") for v in xs]).to_numpy()
+
+    def tree_raw_scores(self, features: np.ndarray, index: int) -> np.ndarray:
+        """Contribution of zero-based tree `index`, without re-extracting features."""
+        if isinstance(index, bool) or not isinstance(index, (int, np.integer)) or not 0 <= index < self.num_trees:
+            raise ValueError("tree index must be in [0, num_trees)")
+        if self._trees is None:
+            self._export_trees()
+        features = np.asarray(features)
+        if features.ndim != 2 or features.shape[1] != 20:
+            raise ValueError("features must have shape (n, 20)")
+        splits, leaves = self._trees[index]
+        nodes = np.full(len(features), 0 if len(splits) else -1, dtype=np.int32)
+        while (nodes >= 0).any():
+            active = np.flatnonzero(nodes >= 0)
+            branch = splits[nodes[active]]
+            values = features[active, branch["feature"]]
+            missing = np.isnan(values) | (((branch["flags"] & 2) != 0) & (values == 0))
+            left = np.where(missing, (branch["flags"] & 1) != 0, values <= branch["threshold"])
+            nodes[active] = np.where(left, branch["left"], branch["right"])
+        return leaves[-nodes - 1]
 
     def truncate(self, d: int) -> "GBDTModel":
         """A model made of the first d trees (same format as this one)."""

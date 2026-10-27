@@ -14,9 +14,8 @@ counts exactly the part of the model the filter uses. d = 0 means a plain Bloom
 filter (no model at all).
 
 The model must provide `staged_raw_scores`, `truncate` and `prefix_sizes`
-(lbf.models.GBDTModel does). Our Python version computes the d trees of a query
-in one pass, so it does not yet realise the early-exit *time* savings in
-reject-time measurements; the plan's time term still models them.
+(lbf.models.GBDTModel does). Models with incremental scoring evaluate only
+trees reached after trunk filtering. Legacy staged models retain the eager path.
 
 config: model, fpr, lam (memory vs reject-time weight, default 1 = memory
 only), mu (0), model_format, seed, staged_scores (`Scores` with 2-D arrays),
@@ -194,10 +193,55 @@ class CascadedLBF(LearnedFilter):
             return np.zeros(0, dtype=bool)
         if self.depth == 0:
             return self.trunks[0].contains_batch(xs)
-        return self.contains_scored_batch(xs, self.model.staged_raw_scores(xs, self.depth))
+        if not all(hasattr(self.model, name) for name in ("features_batch", "tree_raw_scores")):
+            return self.contains_scored_batch(xs, self.model.staged_raw_scores(xs, self.depth))
+        out = np.zeros(len(xs), dtype=bool)
+        active = np.arange(len(xs))
+        features = None
+        raw = np.zeros(len(xs), dtype=np.float64)
+        for j in range(self.depth):
+            keep = self.trunks[j].contains_batch([xs[i] for i in active])
+            active, raw = active[keep], raw[keep]
+            if features is not None:
+                features = features[keep]
+            if not active.size:
+                break
+            if features is None:
+                features = self.model.features_batch([xs[i] for i in active])
+            raw += self.model.tree_raw_scores(features, j)
+            if j < self.depth - 1:
+                exits = raw > self.branch_thresholds[j]
+                idx = active[exits]
+                if idx.size:
+                    out[idx] = self.branches[j].contains_batch([xs[i] for i in idx])
+                active, raw, features = active[~exits], raw[~exits], features[~exits]
+            else:
+                regions = np.searchsorted(self.final_thresholds, raw, side="left")
+                for r, bf in enumerate(self.finals):
+                    idx = active[regions == r]
+                    if idx.size:
+                        out[idx] = bf.contains_batch([xs[i] for i in idx])
+            if not active.size:
+                break
+        return out
 
     def contains(self, x: Key) -> bool:
-        return bool(self.contains_batch([x])[0])
+        if self.depth == 0:
+            return self.trunks[0].contains(x)
+        if not hasattr(self.model, "iter_raw_scores"):
+            return bool(self.contains_batch([x])[0])
+        scores = self.model.iter_raw_scores(x, self.depth)
+        for j in range(self.depth):
+            if not self.trunks[j].contains(x):
+                return False
+            raw = next(scores)
+            if j < self.depth - 1:
+                if raw > self.branch_thresholds[j]:
+                    return self.branches[j].contains(x)
+            else:
+                r = int(np.searchsorted(self.final_thresholds, raw, side="left"))
+                return self.finals[r].contains(x)
+        raise AssertionError("cascade has no terminal stage")
 
     # ---------------------------------------------------------- serialization
     def to_bytes(self) -> bytes:
