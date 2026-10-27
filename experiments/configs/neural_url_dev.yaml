@@ -1,0 +1,24 @@
+# Full-data CPU training: all set keys and training negatives, five epochs.
+# Tune on half of validation; measure on the other half. Never open test/shift sets.
+# Train once per family: python -m lbf.eval.train_models experiments/configs/neural_url_dev.yaml
+# Native/compact formats reuse the same cached training checkpoint.
+name: neural_url_dev
+dataset: url
+eval: {split: val}
+grid: {fpr: [0.001, 0.01]}
+seeds: [0, 1, 2]
+timing: {n_queries: 100, repeats: 3, seeds: [0]}
+models:
+  - {family: char_cnn, seed: 0, params: {embedding_dim: 16, channels: [8], epochs: 5, batch_size: 256, verbose: true}, format: native}
+  - {family: char_cnn, seed: 0, params: {embedding_dim: 16, channels: [8], epochs: 5, batch_size: 256, verbose: true}, format: compact}
+  - {family: char_gru, seed: 0, params: {embedding_dim: 16, hidden_dim: 8, epochs: 5, batch_size: 256, verbose: true}, format: native}
+  - {family: char_gru, seed: 0, params: {embedding_dim: 16, hidden_dim: 8, epochs: 5, batch_size: 256, verbose: true}, format: compact}
+  - {family: tiny_transformer, seed: 0, params: {embedding_dim: 32, heads: 2, layers: 1, feedforward_dim: 32, epochs: 5, batch_size: 256, verbose: true}, format: native}
+  - {family: tiny_transformer, seed: 0, params: {embedding_dim: 32, heads: 2, layers: 1, feedforward_dim: 32, epochs: 5, batch_size: 256, verbose: true}, format: compact}
+runs:
+  - {variant: bloom}
+  - {variant: lbf}
+  - {variant: sandwiched}
+  - {variant: plbf, params: {segments: 1000, regions: 5}}
+  - {variant: adabf}
+output: results/neural_url_dev.csv

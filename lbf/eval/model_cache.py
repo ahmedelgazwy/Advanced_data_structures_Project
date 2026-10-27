@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -67,10 +68,23 @@ def fitted_model(dataset: str, spec: Mapping[str, Any], keys: Sequence[str], tra
         return build_model(spec).fit(keys, train)
     path = cache_dir() / "models" / f"{spec['family']}-{model_cache_key(dataset, spec)}.bin"
     if path.exists():
-        return restore_model(spec["family"], path.read_bytes())
+        model = restore_model(spec["family"], path.read_bytes())
+        metadata = path.with_suffix('.json')
+        if metadata.exists():
+            model.training_metadata = json.loads(metadata.read_text())
+        else:
+            model.training_metadata = dict(n_keys=len(keys), n_negatives=len(train), fit_s=None, history=[])
+        return model
+    start = time.perf_counter()
     model = build_model(spec).fit(keys, train)
+    model.training_metadata = dict(n_keys=len(keys), n_negatives=len(train),
+                                   fit_s=time.perf_counter() - start,
+                                   history=getattr(model, 'training_history', []))
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(model_blob(model, "native"))
+    temporary = path.with_suffix('.tmp')
+    temporary.write_bytes(model_blob(model, "native"))
+    temporary.replace(path)
+    path.with_suffix('.json').write_text(json.dumps(model.training_metadata, sort_keys=True))
     return model
 
 

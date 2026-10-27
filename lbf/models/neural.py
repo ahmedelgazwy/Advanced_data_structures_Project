@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import struct
+import sys
 import zipfile
 from typing import Sequence
 
@@ -30,14 +31,16 @@ def _positions(length: int, width: int) -> np.ndarray:
 class _CharacterModel(Model):
     VERSION = 1
 
-    def __init__(self, seed=0, max_length=128, epochs=3, batch_size=64, learning_rate=0.001, **architecture):
+    def __init__(self, seed=0, max_length=128, epochs=3, batch_size=64, learning_rate=0.001,
+                 verbose=False, **architecture):
         if max_length < 1 or epochs < 1 or batch_size < 1 or learning_rate <= 0:
             raise ValueError("invalid character training configuration")
         self.config = dict(seed=seed, max_length=max_length, epochs=epochs, batch_size=batch_size,
-                           learning_rate=learning_rate, **architecture)
+                           learning_rate=learning_rate, verbose=bool(verbose), **architecture)
         self._weights = None
         self._blob = None
         self._format = "native"
+        self.training_history = []
 
     def _network(self):
         import torch
@@ -106,15 +109,26 @@ class _CharacterModel(Model):
         optimizer = torch.optim.Adam(network.parameters(), lr=self.config["learning_rate"])
         loss = nn.BCEWithLogitsLoss()
         network.train()
-        for _ in range(self.config["epochs"]):
+        self.training_history = []
+        for epoch in range(self.config["epochs"]):
             order = rng.permutation(len(labels))
+            total_loss = 0.0
             for start in range(0, len(order), self.config["batch_size"]):
                 rows = order[start:start + self.config["batch_size"]]
                 n = int(lengths[rows].max())
                 optimizer.zero_grad()
                 logits = network(torch.from_numpy(tokens[rows, :n]), torch.from_numpy(lengths[rows]))
-                loss(logits, torch.from_numpy(labels[rows])).backward()
+                batch_loss = loss(logits, torch.from_numpy(labels[rows]))
+                if not torch.isfinite(batch_loss):
+                    raise ValueError("non-finite character training loss")
+                batch_loss.backward()
                 optimizer.step()
+                total_loss += float(batch_loss.detach()) * len(rows)
+            self.training_history.append(dict(epoch=epoch + 1, loss=total_loss / len(labels),
+                                              examples=len(labels)))
+            if self.config['verbose']:
+                print(f"[{self.name}] epoch {epoch + 1}/{self.config['epochs']}: "
+                      f"loss={total_loss / len(labels):.6f}, examples={len(labels)}", file=sys.stderr, flush=True)
         self._weights = {k: v.detach().numpy().copy() for k, v in network.state_dict().items()}
         self._format, self._blob = "native", None
         return self
