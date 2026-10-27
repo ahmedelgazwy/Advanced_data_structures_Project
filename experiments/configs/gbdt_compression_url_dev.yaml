@@ -1,0 +1,22 @@
+# Development-only check of exact compact versus smaller float16/integer storage.
+name: gbdt_compression_url_dev
+dataset: url
+eval: {split: val}
+grid: {fpr: [0.001, 0.01]}
+seeds: [0, 1, 2]
+timing: {n_queries: 300, repeats: 3, seeds: [0]}
+models:
+  - {family: gbdt, seed: 0, params: {n_estimators: 13}, format: compact}
+  - {family: gbdt, seed: 0, params: {n_estimators: 13}, format: quantized}
+runs:
+  - {variant: bloom}
+  - {variant: lbf}
+  - {variant: sandwiched}
+  - {variant: plbf, params: {segments: 1000, regions: 5}}
+  - {variant: adabf}
+  - variant: clbf
+    params: {lam: 1.0}
+    models:
+      - {family: gbdt, seed: 0, params: {n_estimators: 280}, format: compact}
+      - {family: gbdt, seed: 0, params: {n_estimators: 280}, format: quantized}
+output: results/gbdt_compression_url_dev.csv

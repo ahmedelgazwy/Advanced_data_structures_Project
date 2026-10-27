@@ -13,16 +13,49 @@ from lbf.utils.hashing import Key, to_bytes
 from lbf.utils.serialization import check_header, pack_header
 
 _TREE_HEADER = struct.Struct("<II")  # number of splits, number of leaves
+_QUANT_TREE_HEADER = struct.Struct("<IIBB")  # splits, leaves, threshold width, child width
 _SPLIT_DTYPE = np.dtype([
     ("feature", "u1"), ("flags", "u1"), ("threshold", "<f8"),
     ("left", "<i4"), ("right", "<i4"),
 ])
 
 
+def _quant_dtype(threshold_width: int, child_width: int) -> np.dtype:
+    if threshold_width not in (1, 2, 4, 8) or child_width not in (2, 4):
+        raise ValueError("invalid quantized tree widths")
+    threshold = '<f8' if threshold_width == 8 else f'<u{threshold_width}'
+    return np.dtype([('feature', 'u1'), ('flags', 'u1'), ('threshold', threshold),
+                     ('left', f'<i{child_width}'), ('right', f'<i{child_width}')])
+
+
+def _quant_tree(splits: np.ndarray, leaves: np.ndarray) -> bytes:
+    """Integer cut points are exact for the 20 nonnegative, integral URL features.
+
+    Thresholds outside the unsigned range retain float64 storage. Leaf values
+    are lossy float16; callers must restore the model before filter calibration.
+    """
+    thresholds = np.floor(splits['threshold'])
+    width = 8
+    if not len(splits) or (thresholds.min() >= 0 and thresholds.max() <= np.iinfo(np.uint32).max):
+        maximum = float(thresholds.max()) if len(splits) else 0
+        width = 1 if maximum <= 255 else 2 if maximum <= 65535 else 4
+    child_width = 2 if len(leaves) <= 32767 else 4
+    packed = np.empty(len(splits), dtype=_quant_dtype(width, child_width))
+    for name in packed.dtype.names:
+        packed[name] = thresholds if name == 'threshold' and width != 8 else splits[name]
+    with np.errstate(over='ignore'):
+        small_leaves = leaves.astype('<f2')
+    if not np.isfinite(small_leaves).all():
+        raise ValueError("leaf value cannot be represented as float16")
+    return (_QUANT_TREE_HEADER.pack(len(splits), len(leaves), width, child_width)
+            + packed.tobytes() + small_leaves.tobytes())
+
+
 class GBDTModel(Model):
     name = "gbdt"
     MAGIC = b"LBFG"
     COMPACT_MAGIC = b"LBFC"
+    QUANT_MAGIC = b"LBFQ"
     VERSION = 1
 
     def __init__(self, seed: int = 0, n_estimators: int = 100, num_leaves: int = 31, learning_rate: float = 0.1):
@@ -173,7 +206,7 @@ class GBDTModel(Model):
 
     def truncate(self, d: int) -> "GBDTModel":
         """A model made of the first d trees (same format as this one)."""
-        if not 1 <= int(d) <= self.num_trees:
+        if isinstance(d, bool) or not isinstance(d, (int, np.integer)) or not 1 <= d <= self.num_trees:
             raise ValueError("prefix must be an integer in [1, num_trees]")
         model = GBDTModel(self.seed, int(d), self.num_leaves, self.learning_rate)
         if self._booster is not None:
@@ -188,6 +221,8 @@ class GBDTModel(Model):
     def prefix_sizes(self, fmt: str | None = None) -> np.ndarray:
         """Serialized bytes of the 1-, 2-, ..., T-tree prefix models in `fmt`."""
         fmt = fmt or self._format
+        if fmt not in ('native', 'compact', 'quantized'):
+            raise ValueError(f"unknown GBDT format {fmt!r}")
         if fmt == "native":
             if self._booster is None:
                 raise ValueError("a compact-only model has no native LightGBM dump")
@@ -196,6 +231,8 @@ class GBDTModel(Model):
                              for d in range(1, self.num_trees + 1)])
         if self._trees is None:
             self._export_trees()
+        if fmt == 'quantized':
+            return 9 + np.cumsum([len(_quant_tree(s, leaves)) for s, leaves in self._trees])
         tree_sizes = [_TREE_HEADER.size + s.nbytes + leaves.nbytes for s, leaves in self._trees]
         return len(pack_header(self.COMPACT_MAGIC, self.VERSION)) + 4 + np.cumsum(tree_sizes)
 
@@ -228,9 +265,14 @@ class GBDTModel(Model):
         self._trees = trees
 
     def to_bytes(self, fmt: str | None = None) -> bytes:
-        """Native LightGBM text or compact binary trees, with versioned framing."""
+        """Native text, exact compact trees, or smaller lossy `quantized` trees.
+
+        Quantized thresholds exploit integral URL features; float16 leaves
+        change scores. Restore this representation before tuning any filter.
+        Serialized size is not resident inference memory (arrays are expanded).
+        """
         fmt = fmt or self._format
-        if fmt not in ("native", "compact"):
+        if fmt not in ("native", "compact", "quantized"):
             raise ValueError(f"unknown GBDT format {fmt!r}")
         if self._booster is None and self._trees is None:
             raise ValueError("GBDT model is not fitted")
@@ -240,6 +282,9 @@ class GBDTModel(Model):
             return pack_header(self.MAGIC, self.VERSION) + self._booster.model_to_string().encode("utf-8")
         if self._trees is None:
             self._export_trees()
+        if fmt == 'quantized':
+            return (pack_header(self.QUANT_MAGIC, self.VERSION) + struct.pack('<I', len(self._trees))
+                    + b''.join(_quant_tree(s, leaves) for s, leaves in self._trees))
         parts = [pack_header(self.COMPACT_MAGIC, self.VERSION), struct.pack("<I", len(self._trees))]
         for splits, leaves in self._trees:
             parts.extend((_TREE_HEADER.pack(len(splits), len(leaves)), splits.tobytes(), leaves.tobytes()))
@@ -251,24 +296,30 @@ class GBDTModel(Model):
     @classmethod
     def from_bytes(cls, blob: bytes) -> "GBDTModel":
         model = cls()
-        if blob[:4] == cls.COMPACT_MAGIC:
-            off = check_header(blob, cls.COMPACT_MAGIC, cls.VERSION)
+        if blob[:4] in (cls.COMPACT_MAGIC, cls.QUANT_MAGIC):
+            quantized = blob[:4] == cls.QUANT_MAGIC
+            off = check_header(blob, blob[:4], cls.VERSION)
             if len(blob) < off + 4:
                 raise ValueError("truncated compact GBDT")
             n_trees = struct.unpack_from("<I", blob, off)[0]
             off += 4
             trees = []
             for _ in range(n_trees):
-                if len(blob) < off + _TREE_HEADER.size:
+                header = _QUANT_TREE_HEADER if quantized else _TREE_HEADER
+                if len(blob) < off + header.size:
                     raise ValueError("truncated compact tree header")
-                n_splits, n_leaves = _TREE_HEADER.unpack_from(blob, off)
-                off += _TREE_HEADER.size
-                end = off + n_splits * _SPLIT_DTYPE.itemsize + n_leaves * 8
+                params = header.unpack_from(blob, off)
+                n_splits, n_leaves = params[:2]
+                dtype = _quant_dtype(*params[2:]) if quantized else _SPLIT_DTYPE
+                leaf_dtype = '<f2' if quantized else '<f8'
+                off += header.size
+                end = off + n_splits * dtype.itemsize + n_leaves * np.dtype(leaf_dtype).itemsize
                 if n_leaves != n_splits + 1 or len(blob) < end:
                     raise ValueError("invalid compact tree size")
-                splits = np.frombuffer(blob, dtype=_SPLIT_DTYPE, count=n_splits, offset=off).copy()
-                off += n_splits * _SPLIT_DTYPE.itemsize
-                leaves = np.frombuffer(blob, dtype="<f8", count=n_leaves, offset=off).copy()
+                stored = np.frombuffer(blob, dtype=dtype, count=n_splits, offset=off)
+                splits = stored.astype(_SPLIT_DTYPE)
+                off += n_splits * dtype.itemsize
+                leaves = np.frombuffer(blob, dtype=leaf_dtype, count=n_leaves, offset=off).astype('<f8')
                 off = end
                 if not np.isfinite(splits["threshold"]).all() or not np.isfinite(leaves).all():
                     raise ValueError("non-finite compact tree value")
@@ -295,7 +346,7 @@ class GBDTModel(Model):
             if not trees or off != len(blob):
                 raise ValueError("invalid compact GBDT payload")
             model._trees = trees
-            model._format = "compact"
+            model._format = "quantized" if quantized else "compact"
         else:
             import lightgbm as lgb
 
