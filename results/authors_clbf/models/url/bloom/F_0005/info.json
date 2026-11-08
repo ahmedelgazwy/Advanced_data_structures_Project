@@ -1,0 +1,7 @@
+{
+  "model_type": "bloom",
+  "F": 0.005,
+  "model_construct_time_ms": 3.541,
+  "add_keys_time_ms": 3.541,
+  "model_size_kb": 307.564
+}

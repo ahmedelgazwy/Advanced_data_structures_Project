@@ -9,6 +9,7 @@ colour-vision deficiency), text in ink colours rather than series colours.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import matplotlib
@@ -28,6 +29,7 @@ GRID = "#e1e0d9"
 AXIS = "#c3c2b7"
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948"]
 FIG_DIR = REPO_ROOT / "report" / "figures"
+DATASET_LABEL = {"url": "Malicious URLs", "words": "English words"}
 
 
 def apply_style() -> None:
@@ -219,11 +221,21 @@ VARIANT_STYLE = {  # fixed colour + marker per variant (identity never depends o
 }
 
 
-def _learned_results(paths: list[Path]) -> pd.DataFrame:
+FORMAT_STYLE = {  # model storage formats (idea 1), fixed colour + marker each
+    "native": (SERIES[1], "s", "native model"),
+    "compact": (SERIES[0], "o", "compact model"),
+    "q32": (SERIES[2], "D", "q32 model"),
+    "q16": (SERIES[3], "^", "q16 model"),
+    "q8": (SERIES[4], "v", "q8 model"),
+    "auto": (SERIES[6], "P", "per-tree formats (idea 1)"),
+}
+
+
+def _learned_results(paths: list[Path], eval_set: str = "val_holdout") -> pd.DataFrame:
     import json
 
     df = pd.concat([pd.read_csv(p) for p in paths if p.exists()], ignore_index=True)
-    df = df[df["eval_set"] == "val_holdout"].copy()
+    df = df[df["eval_set"] == eval_set].copy()
     params = df["params"].map(json.loads)
     df["lam"] = params.map(lambda p: p.get("lam", 1.0))
     df["trees"] = df["model_config"].fillna("").map(
@@ -231,7 +243,7 @@ def _learned_results(paths: list[Path]) -> pd.DataFrame:
     return df[df["lam"] == 1.0]
 
 
-def learned_frontier(paths: list[Path]) -> Path:
+def learned_frontier(paths: list[Path], dataset: str = "url") -> Path:
     """Memory vs measured FPR per variant, compact vs native models (best model size per target)."""
     apply_style()
     df = _learned_results(paths)
@@ -258,13 +270,13 @@ def learned_frontier(paths: list[Path]) -> Path:
         ax.set_ylim(bottom=0)
     axes[0].set_ylabel("Total memory, model + filters (KB)")
     axes[1].legend(fontsize=8, loc="upper right")
-    fig.suptitle("Malicious URLs: learned filters vs the classic Bloom filter (GBDT, best size per target, 3 seeds)",
-                 x=0.01, ha="left", fontsize=12, fontweight="semibold")
+    fig.suptitle(f"{DATASET_LABEL[dataset]}: learned filters vs the classic Bloom filter "
+                 "(GBDT, best size per target, 3 seeds)", x=0.01, ha="left", fontsize=12, fontweight="semibold")
     fig.tight_layout()
-    return _save(fig, "phase4_url_frontier.png")
+    return _save(fig, f"phase4_{dataset}_frontier.png")
 
 
-def model_format_effect(paths: list[Path], target: float = 0.01) -> Path:
+def model_format_effect(paths: list[Path], target: float = 0.01, dataset: str = "url") -> Path:
     """Memory at one target FPR vs model size, compact vs native, one panel per variant."""
     apply_style()
     df = _learned_results(paths)
@@ -274,9 +286,10 @@ def model_format_effect(paths: list[Path], target: float = 0.01) -> Path:
     fig, axes = plt.subplots(1, len(variants), figsize=(3.3 * len(variants), 3.6), sharey=True, squeeze=False)
     for ax, variant in zip(axes[0], variants):
         v = df[df["variant"] == variant]
-        for i, fmt in enumerate(["compact", "native"]):
+        for fmt in ["compact", "native"]:
+            color, marker, _ = FORMAT_STYLE[fmt]
             g = v[v["model_format"] == fmt].groupby("trees")["memory_bytes"].mean().sort_index() / 1000
-            ax.plot(g.index, g.values, color=SERIES[i], label=fmt, **{**_marker(SERIES[i]), "marker": "os"[i]})
+            ax.plot(g.index, g.values, color=color, label=fmt, **{**_marker(color), "marker": marker})
         ax.axhline(bloom_kb, color=MUTED, linewidth=1.5)
         ax.text(2, bloom_kb * 1.03, f"classic BF {bloom_kb:,.0f} KB", fontsize=7.5, color=INK_2)
         ax.set_xscale("log")
@@ -285,15 +298,18 @@ def model_format_effect(paths: list[Path], target: float = 0.01) -> Path:
         ax.set_title(VARIANT_STYLE[variant][2], fontsize=10)
         ax.set_yscale("log")
         ax.yaxis.set_major_formatter(matplotlib.ticker.StrMethodFormatter("{x:,.0f}"))
+        ax.yaxis.set_minor_formatter(matplotlib.ticker.FuncFormatter(  # label 200, 300, 500 between decades
+            lambda y, _p: f"{y:,.0f}" if f"{y:.0e}"[0] in "235" else ""))
     axes[0][0].set_ylabel(f"Total memory at {target:.0%} target FPR (KB, log)")
     axes[0][0].legend(fontsize=8, loc="upper left")
-    fig.suptitle("The model's storage format decides whether a learned filter beats the classic one",
-                 x=0.01, ha="left", fontsize=12, fontweight="semibold")
+    fig.suptitle(f"{DATASET_LABEL[dataset]}: the model's storage format decides whether a learned filter beats "
+                 "the classic one", x=0.01, ha="left", fontsize=12, fontweight="semibold")
     fig.tight_layout()
-    return _save(fig, "phase4_url_model_format.png")
+    return _save(fig, f"phase4_{dataset}_model_format.png")
 
 
-def clbf_tradeoff(path: Path, target: float = 0.001) -> Path:
+def clbf_tradeoff(path: Path, target: float = 0.001, dataset: str = "url",
+                  formats: tuple[str, ...] = ("compact", "native")) -> Path:
     """CLBF lambda sweep: memory vs expected trees evaluated per negative query (reject cost)."""
     import json
 
@@ -303,17 +319,18 @@ def clbf_tradeoff(path: Path, target: float = 0.001) -> Path:
     df["lam"] = df["params"].map(lambda s: json.loads(s).get("lam", 1.0))
     df["trees"] = df["details"].map(lambda s: json.loads(s).get("expected_trees", np.nan))
     fig, ax = plt.subplots(figsize=(6.6, 4.0))
-    for i, fmt in enumerate(["compact", "native"]):
+    for fmt in formats:
+        i = list(FORMAT_STYLE).index(fmt)
         part = df[df["model_format"] == fmt].groupby("lam").agg(kb=("memory_bytes", lambda x: x.mean() / 1000),
                                                                 trees=("trees", "mean")).reset_index()
         part = part.sort_values("trees")
-        ax.plot(part["trees"], part["kb"], color=SERIES[i], label=f"CLBF, {fmt} model",
-                **{**_marker(SERIES[i]), "marker": "os"[i]})
+        color, marker, name = FORMAT_STYLE[fmt]
+        ax.plot(part["trees"], part["kb"], color=color, label=f"CLBF, {name}", **{**_marker(color), "marker": marker})
         # λ values that give the same plan share one label
         part["key"] = list(zip(part["trees"].round(3), part["kb"].round(1)))
         for (x, y), grp in part.groupby("key", sort=False):
             label = "λ=" + ", ".join(f"{v:g}" for v in sorted(grp["lam"]))
-            ax.annotate(label, (x, y), textcoords="offset points", xytext=(6, 6 if i == 0 else -12),
+            ax.annotate(label, (x, y), textcoords="offset points", xytext=(6, 6 if i % 2 else -12),
                         fontsize=7.5, color=INK_2)
     ax.set_xscale("symlog", linthresh=0.1)
     ax.set_xlim(-0.01, 20)
@@ -323,27 +340,180 @@ def clbf_tradeoff(path: Path, target: float = 0.001) -> Path:
     ax.yaxis.set_major_formatter(matplotlib.ticker.StrMethodFormatter("{x:,.0f}"))
     ax.set_ylim(bottom=0)
     ax.legend(fontsize=8)
-    ax.set_title("CLBF: trading memory for faster rejection (λ sweep, 280-tree GBDT)")
+    ax.set_title(f"{DATASET_LABEL[dataset]} CLBF: trading memory for faster rejection (λ sweep, 280-tree GBDT)")
     fig.tight_layout()
-    return _save(fig, "phase4_clbf_lambda.png")
+    name = "phase4_clbf_lambda.png" if dataset == "url" and len(formats) == 2 else f"clbf_lambda_{dataset}.png"
+    return _save(fig, name)
+
+
+def _best_per_target(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
+    """Per group and target, the model configuration with the least mean memory (known at build time)."""
+    mean = df.groupby([*by, "model_config", "target_fpr"], dropna=False).agg(
+        memory_bytes=("memory_bytes", "mean"), fpr=("fpr", "mean")).reset_index()
+    return mean.loc[mean.groupby([*by, "target_fpr"], dropna=False)["memory_bytes"].idxmin()]
+
+
+def idea1_formats(dev_paths: list[Path], idea1_path: Path, dataset: str = "url") -> Path:
+    """Idea 1: memory of each model storage format relative to the compact format, CLBF and PLBF."""
+    apply_style()
+    df = _learned_results([*dev_paths, idea1_path])
+    panels = [("clbf", "CLBF, 280-tree GBDT (the cascade keeps a prefix)", None),
+              ("plbf", "PLBF, best of the 13- and 56-tree GBDTs", {13, 56})]
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.2), sharey=True)
+    for ax, (variant, title, trees) in zip(axes, panels):
+        part = df[df["variant"] == variant]
+        if trees:
+            part = part[part["trees"].isin(trees)]
+        best = _best_per_target(part, ["model_format"]).set_index(["model_format", "target_fpr"])["memory_bytes"]
+        if "compact" not in best.index.get_level_values(0):
+            continue
+        base = best.loc["compact"]
+        for fmt, (color, marker, label) in FORMAT_STYLE.items():
+            if fmt == "compact" or fmt not in best.index.get_level_values(0):
+                continue
+            ratio = (best.loc[fmt] / base).dropna().sort_index()
+            ax.plot(ratio.index.astype(float), ratio.values, color=color, label=label,
+                    **{**_marker(color), "marker": marker})
+        ax.axhline(1.0, color=MUTED, linewidth=1.5)
+        ax.text(0.0011, 1.01, "compact model (Phase 4)", fontsize=7.5, color=INK_2, va="bottom")
+        ax.set_xscale("log")
+        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(_fmt_pct))
+        ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda y, _p: f"{y:.0%}"))
+        ax.set_xlabel("Target FPR (log scale)")
+        ax.set_title(title, fontsize=10)
+    axes[0].set_ylabel("Total memory relative to the compact format")
+    axes[0].legend(fontsize=8, loc="upper right")
+    fig.suptitle(f"{DATASET_LABEL[dataset]}, idea 1: storing trees in fewer bytes (held-out validation, 3 seeds)",
+                 x=0.01, ha="left", fontsize=12, fontweight="semibold")
+    fig.tight_layout()
+    return _save(fig, f"idea1_{dataset}_formats.png")
+
+
+def final_frontier(path: Path, dataset: str = "url") -> Path:
+    """Final benchmark: memory vs test FPR (left) and measured / target FPR under shift at 1% (right).
+
+    Each variant's model size and format per target is the one with the least memory, which is
+    known at build time, so the selection never looks at test FPR.
+    """
+    from lbf.eval.metrics import wilson_interval
+
+    apply_style()
+    df = pd.read_csv(path)
+    df["lam"] = df["params"].map(lambda s: json.loads(s).get("lam", 1.0))
+    df = df[df["lam"] == 1.0]
+    test = df[df["eval_set"] == "test"]
+    chosen = _best_per_target(test, ["variant"])
+    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(12.5, 4.6), gridspec_kw={"width_ratios": [1.15, 1]})
+    styles = {"bloom": (MUTED, "o", "Classic Bloom filter"), **VARIANT_STYLE}
+    for variant, (color, marker, label) in styles.items():
+        v = chosen[chosen["variant"] == variant].sort_values("target_fpr")
+        if not v.empty:
+            ax.plot(v["fpr"], v["memory_bytes"] / 1000, color=color, label=label, **{**_marker(color), "marker": marker})
+    ax.set_xscale("log")
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(_fmt_pct))
+    ax.yaxis.set_major_formatter(matplotlib.ticker.StrMethodFormatter("{x:,.0f}"))
+    ax.set_ylim(bottom=0)
+    ax.set_xlabel("Measured FPR on the test negatives (log scale)")
+    ax.set_ylabel("Total memory, model + filters (KB)")
+    ax.set_title("Test set: memory vs FPR (smallest configuration per target, 5 seeds)", fontsize=10)
+    ax.legend(fontsize=8, loc="upper right")
+
+    target = 0.01
+    keep = chosen[np.isclose(chosen["target_fpr"].astype(float), target)][["variant", "model_config"]]
+    at = df[np.isclose(df["target_fpr"].astype(float), target)]
+    at = at.assign(model_config=at["model_config"].fillna("")).merge(
+        keep.assign(model_config=keep["model_config"].fillna("")), on=["variant", "model_config"])
+    g = at.groupby(["variant", "eval_set"])[["fp_count", "n_eval"]].sum().reset_index()
+    sets = sorted(g["eval_set"].unique(), key=lambda s: (s != "test", s))
+    variants = [v for v in styles if v in set(g["variant"])]
+    width = min(0.8 / len(sets), 0.22)
+    for i, s in enumerate(sets):
+        part = g[g["eval_set"] == s].set_index("variant").reindex(variants)
+        ratio = part["fp_count"] / part["n_eval"] / target
+        ci = [wilson_interval(int(fp), int(n)) for fp, n in zip(part["fp_count"], part["n_eval"])]
+        lo = ratio - np.array([c[0] for c in ci]) / target
+        hi = np.array([c[1] for c in ci]) / target - ratio
+        xs = np.arange(len(variants)) + (i - (len(sets) - 1) / 2) * width
+        ax2.bar(xs, ratio, width=width - 0.02, color=SERIES[i], label=s.replace("shift:", "shift: "))
+        ax2.errorbar(xs, ratio, yerr=[lo, hi], fmt="none", ecolor=INK_2, elinewidth=1)
+    ax2.axhline(1.0, color=INK_2, linewidth=1)
+    ax2.set_yscale("log")
+    ax2.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda y, _p: f"{y:g}x"))
+    ax2.set_xticks(np.arange(len(variants)), [styles[v][2].replace(" filter", "") for v in variants], fontsize=8)
+    ax2.set_ylabel(f"Measured FPR / target ({target:.0%} target, log)")
+    ax2.set_title("Distribution shift: same filters, other negatives (95% Wilson intervals)", fontsize=10)
+    ax2.legend(fontsize=8, loc="upper left")
+    fig.suptitle(f"{DATASET_LABEL[dataset]}: final benchmark", x=0.01, ha="left", fontsize=12,
+                 fontweight="semibold")
+    fig.tight_layout()
+    return _save(fig, f"final_{dataset}.png")
+
+
+AUTHORS_URL_KEYS = 223_088  # keys in the authors' URL split (every non-benign URL; config.json "n")
+
+
+def authors_comparison(ours: list[Path], authors: Path) -> Path:
+    """Bits per key vs measured FPR: the authors' C++ pipeline next to ours (URL data)."""
+    apply_style()
+    a = pd.read_csv(authors)
+    a = a[a["lam"] == 1.0]
+    fig, ax = plt.subplots(figsize=(7.6, 4.6))
+    ref = {"bloom": (MUTED, "o"), "plbf": VARIANT_STYLE["plbf"][:2], "clbf": VARIANT_STYLE["clbf"][:2]}
+    names = {"bloom": "Bloom filter", "plbf": "PLBF", "clbf": "CLBF"}
+    for variant, (color, marker) in ref.items():
+        part = a[a["variant"] == variant]
+        best = part.loc[part.groupby("target_fpr")["memory_kb"].idxmin()].sort_values("target_fpr")
+        ax.plot(best["fpr"].clip(lower=1e-4), 8000 * best["memory_kb"] / AUTHORS_URL_KEYS, color=color,
+                linestyle="--", linewidth=1.5, label=f"authors' {names[variant]}", marker=marker, markersize=7,
+                markerfacecolor=SURFACE, markeredgecolor=color, markeredgewidth=1.5)
+    df = _learned_results(ours)
+    for variant, (color, marker) in ref.items():
+        part = df[df["variant"] == variant]
+        if variant != "bloom":  # the authors store XGBoost in its own (UBJSON) format: compare with native
+            part = part[part["model_format"] == "native"]
+        best = _best_per_target(part, ["variant"]).sort_values("target_fpr")
+        ax.plot(best["fpr"], 8 * best["memory_bytes"] / part["n_keys"].iloc[0], color=color,
+                label=f"our {names[variant]}" + (", native model" if variant != "bloom" else ""),
+                **{**_marker(color), "marker": marker})
+    ax.set_xscale("log")
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(_fmt_pct))
+    ax.set_ylim(bottom=0)
+    ax.set_xlabel("Measured FPR (log; authors: their 10,000 test negatives, ours: held-out validation)")
+    ax.set_ylabel("Bits per key (model + filters)")
+    ax.set_title("Malicious URLs: the authors' C++ pipeline vs our implementation (best model per target)")
+    ax.legend(fontsize=7.5, ncol=2)
+    fig.tight_layout()
+    return _save(fig, "phase5_authors_comparison.png")
 
 
 def main() -> None:
-    results = {name: REPO_ROOT / "results" / f"bloom_{key}.csv" for key, name in [("url", "Malicious URLs"), ("words", "English words")]}
+    res = REPO_ROOT / "results"
+    results = {name: res / f"bloom_{key}.csv" for key, name in [("url", "Malicious URLs"), ("words", "English words")]}
     results = {k: v for k, v in results.items() if v.exists()}
     made = []
-    model_results = REPO_ROOT / "results" / "models_url.csv"
+    model_results = res / "models_url.csv"
     if model_results.exists():
         made.append(model_quality(model_results))
     if results:
         made.append(bloom_frontier(results))
         made.extend(bloom_shift_invariance(p, label) for label, p in results.items())
-    learned = [REPO_ROOT / "results" / "lbf_url_dev.csv", REPO_ROOT / "results" / "clbf_url_dev.csv"]
-    if learned[0].exists():
-        made.append(learned_frontier(learned))
-        made.append(model_format_effect(learned))
-    if learned[1].exists():
-        made.append(clbf_tradeoff(learned[1]))
+    for dataset in DATASET_LABEL:
+        learned = [res / f"lbf_{dataset}_dev.csv", res / f"clbf_{dataset}_dev.csv"]
+        if learned[0].exists():
+            made.append(learned_frontier(learned, dataset))
+            made.append(model_format_effect(learned, dataset=dataset))
+        if learned[1].exists():
+            made.append(clbf_tradeoff(learned[1], dataset=dataset))
+        idea1 = res / f"idea1_{dataset}_dev.csv"
+        if idea1.exists():
+            made.append(idea1_formats(learned, idea1, dataset))
+            made.append(clbf_tradeoff(idea1, dataset=dataset, formats=("q8", "auto")))
+        final = res / f"final_{dataset}.csv"
+        if final.exists():
+            made.append(final_frontier(final, dataset))
+    authors = res / "authors_clbf.csv"
+    if authors.exists() and (res / "lbf_url_dev.csv").exists():
+        made.append(authors_comparison([res / "lbf_url_dev.csv", res / "clbf_url_dev.csv"], authors))
     try:
         made.append(url_artifacts())
     except FileNotFoundError:

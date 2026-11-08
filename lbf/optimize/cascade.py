@@ -297,3 +297,128 @@ def optimize_cascade(
         best = CascadePlan(0, np.array([F]), np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0),
                            float(cost(m_bf, 0.0)), m_bf, F, 0.0, "bloom")
     return best
+
+
+# ------------------------------------------------------------------ idea 1: per-tree formats
+def evaluate_structure(
+    pos_stats: np.ndarray,
+    neg_stats: np.ndarray,
+    target_fpr: float,
+    tree_bits: np.ndarray,
+    steps: list[int],
+    alpha_index: int,
+    lam: float = 1.0,
+    mu: float = 0.0,
+    tree_time: float = 1.0,
+    bf_time: float = 1.0,
+    regions: int = 8,
+    segments: int = 100,
+    p_base: float = 0.5,
+) -> CascadePlan | None:
+    """Exact plan for a fixed structure (depth, trunk exponents, branch candidate) on these scores.
+
+    Recomputes branch thresholds, statistics and FPRs from the given staged scores, so a structure
+    chosen with approximate statistics is re-planned exactly on the model that will be stored.
+    Returns None if the structure cannot meet the target.
+    """
+    n, d, F = len(pos_stats), len(steps), target_fpr
+    pos, neg = pos_stats[:, :d], neg_stats[:, :d]
+    alpha, th_b = branch_candidates(neg)[alpha_index] if d > 1 else (ALPHAS[alpha_index], np.zeros(0))
+    st = stage_statistics(pos, neg, th_b, regions, segments)
+    steps_arr = np.asarray(steps)
+    t, cum = p_base ** steps_arr, np.cumsum(steps_arr)
+    branch_g = st.branch_g[: d - 1]
+    branch_h = st.branch_h[: d - 1] * p_base ** cum[: d - 1] if d > 1 else np.zeros(0)
+    final_g, final_h = st.final_g[d - 1], st.final_h[d - 1] * p_base ** cum[-1]
+    filled = water_fill(branch_g, branch_h, final_g, final_h, F)
+    if filled is None:
+        return None
+    b, f = filled
+    expected = float((branch_h * b).sum() + (final_h * f).sum())
+    if expected > F * (1 + 1e-9):
+        return None
+    mem = (np.asarray(tree_bits, dtype=np.float64)[:d].sum() + bf_bits(n * st.raw_g[:d], t).sum()
+           + bf_bits(n * branch_g, b).sum() + bf_bits(n * final_g, f).sum())
+    time = float((mu * st.raw_g[:d] + (1 - mu) * st.raw_h[:d] * np.cumprod(t)).sum() * tree_time)
+    objective = lam * mem / float(bf_bits(n, F)) + (1 - lam) * time / bf_time
+    return CascadePlan(d, t, b, f, th_b.copy(), st.th_f[d - 1].copy(), float(objective), float(mem), expected,
+                       alpha, "cascade", float((st.raw_h[:d] * np.cumprod(t)).sum()),
+                       st.raw_g[:d].copy(), branch_g.copy(), final_g.copy())
+
+
+def optimize_cascade_formats(
+    stats: dict[str, tuple[np.ndarray, np.ndarray]],
+    tree_bits: dict[str, np.ndarray],
+    target_fpr: float,
+    lam: float = 1.0,
+    mu: float = 0.0,
+    tree_time: float = 1.0,
+    bf_time: float = 1.0,
+    regions: int = 8,
+    segments: int = 100,
+    levels: int = 20,
+    p_base: float = 0.5,
+) -> list[tuple[float, int, list[int], list[str]]]:
+    """CLBF DP where every stage also picks its tree's storage format.
+
+    stats[fmt] = (key staged scores, negative staged scores) of the model with *every* tree in
+    fmt; tree_bits[fmt][i] = bits of tree i in fmt. Stage i's statistics are taken from the
+    model in the format chosen for stage i: an approximation, since a mixed model's running
+    score mixes formats (quantisation moves scores by at most ~3e-3 for q8). Callers re-plan
+    the chosen structures exactly with `evaluate_structure` on the real mixed model.
+
+    Returns (approximate objective, alpha index, trunk exponents, per-stage formats), one per
+    branch candidate, best first.
+    """
+    fmts = list(stats)
+    n = len(next(iter(stats.values()))[0])
+    depth = min(s[0].shape[1] for s in stats.values())
+    k, F = regions, target_fpr
+    m_bf = float(bf_bits(n, F))
+    pw = p_base ** np.arange(levels)
+
+    def cost(mem_bits, time):
+        return lam * mem_bits / m_bf + (1 - lam) * time / bf_time
+
+    out = []
+    for ai in range(len(ALPHAS)):
+        st = {}
+        for fm in fmts:
+            pos, neg = stats[fm][0][:, :depth], stats[fm][1][:, :depth]
+            st[fm] = stage_statistics(pos, neg, branch_candidates(neg)[ai][1], k, segments)
+        final_bits = {fm: np.array([[bf_bits(n * st[fm].final_g[i], tilde_f(st[fm].final_g[i],
+                                                                              st[fm].final_h[i] * pw[J], F)).sum()
+                                     for J in range(levels)] for i in range(depth)]) for fm in fmts}
+        dp = np.full((depth + 1, levels), np.inf)
+        pre: dict[tuple[int, int], tuple[int, int, str]] = {}
+        for i in range(depth - 1, -1, -1):
+            for j in range(levels):
+                js = np.arange(levels - j)
+                best = (np.inf, 1, 0, fmts[0])
+                for fm in fmts:
+                    s = st[fm]
+                    trunk = bf_bits(n * s.raw_g[i], pw[js]) + tree_bits[fm][i]
+                    time = (mu * s.raw_g[i] + (1 - mu) * s.raw_h[i] * pw[j + js]) * tree_time
+                    end_here = cost(trunk + final_bits[fm][i, j + js], time)
+                    o = int(np.argmin(end_here))
+                    if end_here[o] < best[0]:
+                        best = (end_here[o], 1, o, fm)
+                    if i < depth - 1:
+                        branch = bf_bits(n * s.branch_g[i], tilde_f(s.branch_g[i], s.branch_h[i] * pw[j + js], F))
+                        go_on = cost(trunk + branch, time) + dp[i + 1, j + js]
+                        o = int(np.argmin(go_on))
+                        if go_on[o] < best[0]:
+                            best = (go_on[o], 2, o, fm)
+                dp[i, j] = best[0]
+                pre[(i, j)] = best[1:]
+        steps, formats, i, j = [], [], 0, 0
+        while True:
+            choice, j_, fm = pre[(i, j)]
+            steps.append(int(j_))
+            formats.append(fm)
+            if choice == 1:
+                break
+            j += int(j_)
+            i += 1
+        out.append((float(dp[0, 0]), ai, steps, formats))
+    return sorted(out, key=lambda r: r[0])

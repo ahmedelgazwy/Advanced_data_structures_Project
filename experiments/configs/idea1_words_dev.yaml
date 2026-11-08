@@ -1,0 +1,48 @@
+# Idea 1 (compression-aware optimization), development run on words.
+# Part A: CLBF with the 280-tree GBDT stored in one quantized format (q32 / q16 / q8),
+#         and CLBF "auto", which picks each tree's format inside the cascade optimisation
+#         (max_depth 60: dev CLBF plans never used more than 12 trees).
+# Part B: the single-model filters with quantized 13- and 56-tree GBDTs.
+# Compare with clbf_words_dev.csv / lbf_words_dev.csv (native and compact).
+# Runs are listed model by model so only one model's per-tree scores are in memory.
+# Tuned on half of val, measured on the other half; no test access.
+name: idea1_words_dev
+dataset: words
+eval: {split: val}
+variant: clbf
+seeds: [0, 1, 2]
+timing: {n_queries: 300, repeats: 1, seeds: [0]}
+runs:
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: auto}], params: {max_depth: 60},
+     grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: auto}], params: {max_depth: 60},
+     grid: {fpr: [0.001], lam: [0.0, 0.5, 0.9, 0.99, 0.999]}, seeds: [0]}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q32}],
+     grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q32}],
+     grid: {fpr: [0.001], lam: [0.0, 0.5, 0.9, 0.99, 0.999]}, seeds: [0]}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q16}],
+     grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q16}],
+     grid: {fpr: [0.001], lam: [0.0, 0.5, 0.9, 0.99, 0.999]}, seeds: [0]}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q8}],
+     grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q8}],
+     grid: {fpr: [0.001], lam: [0.0, 0.5, 0.9, 0.99, 0.999]}, seeds: [0]}
+  - variant: lbf
+    models: &m13
+      - {family: gbdt_chars, seed: 0, params: {n_estimators: 13}, format: q32}
+      - {family: gbdt_chars, seed: 0, params: {n_estimators: 13}, format: q16}
+      - {family: gbdt_chars, seed: 0, params: {n_estimators: 13}, format: q8}
+    grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05]}
+  - {variant: plbf, models: *m13, params: {segments: 1000, regions: 5}, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05]}}
+  - {variant: adabf, models: *m13, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05]}}
+  - variant: lbf
+    models: &m56
+      - {family: gbdt_chars, seed: 0, params: {n_estimators: 56}, format: q32}
+      - {family: gbdt_chars, seed: 0, params: {n_estimators: 56}, format: q16}
+      - {family: gbdt_chars, seed: 0, params: {n_estimators: 56}, format: q8}
+    grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05]}
+  - {variant: plbf, models: *m56, params: {segments: 1000, regions: 5}, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05]}}
+  - {variant: adabf, models: *m56, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05]}}
+output: results/idea1_words_dev.csv

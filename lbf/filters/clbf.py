@@ -42,12 +42,22 @@ from lbf.filters.learned import (
     unpack_model,
     unpack_parts,
 )
-from lbf.optimize.cascade import optimize_cascade
+from lbf.optimize.cascade import evaluate_structure, optimize_cascade, optimize_cascade_formats
 from lbf.utils.hashing import Key
 from lbf.utils.serialization import check_header, pack_header
 
 _PARAMS = struct.Struct("<dII")  # score margin, depth d, final regions k
 _MIN_FPR = 1e-12
+_STAGED_CACHE: dict[tuple, np.ndarray] = {}  # per-format staged scores, reused across builds (idea 1)
+
+
+def _staged(model, digest: str, xs: Sequence[Key], depth: int) -> np.ndarray:
+    key = (digest, id(xs), len(xs), xs[0] if len(xs) else None, depth)
+    if key not in _STAGED_CACHE:
+        if len(_STAGED_CACHE) >= 12:
+            _STAGED_CACHE.clear()
+        _STAGED_CACHE[key] = model.staged_raw_scores(xs, depth)
+    return _STAGED_CACHE[key]
 
 
 def _bf(keys: Sequence[Key], fpr: float, seed: int) -> BloomFilter:
@@ -87,6 +97,10 @@ class CascadedLBF(LearnedFilter):
         seed = int(config.get("seed", 0))
         self.model_format = config.get("model_format")
         self.margin = float(config.get("score_margin", self.margin))
+        self.tree_formats: list[str] = []
+        self.format_report: dict[str, float] = {}
+        if self.model_format == "auto":
+            return self._build_auto(keys, negatives, config, target, seed)
         full, full_blob = freeze_model(config["model"], self.model_format)
         for method in ("staged_raw_scores", "truncate", "prefix_sizes"):
             if not hasattr(full, method):
@@ -111,6 +125,55 @@ class CascadedLBF(LearnedFilter):
             regions=int(config.get("regions", 8)), segments=int(config.get("segments", 100)),
         )
         self._assemble(keys, key_stats, neg_stats, full, seed)
+        return self
+
+    def _build_auto(self, keys, negatives, config, target: float, seed: int) -> "CascadedLBF":
+        """Idea 1: choose each tree's storage format inside the cascade optimisation.
+
+        Candidates: every single format (exact plans), the best mixed per-tree plans from
+        `optimize_cascade_formats` re-planned exactly on the real mixed model, and a plain
+        Bloom filter. The cheapest objective wins.
+        """
+        base = config["model"]
+        formats = list(config.get("formats", ["q32", "q16", "q8"]))
+        depth = min(int(config.get("max_depth", 100)), base.num_trees)
+        lam, mu = float(config.get("lam", 1.0)), float(config.get("mu", 0.0))
+        tree_time, bf_time = config.get("tree_time"), config.get("bf_time")
+        regions, segments = int(config.get("regions", 8)), int(config.get("segments", 100))
+        stats, bits, frozen = {}, {}, {}
+        for fm in formats:
+            fz, blob = freeze_model(base, fm)
+            stats[fm] = (_staged(fz, blob_digest(blob), keys, depth), _staged(fz, blob_digest(blob), negatives, depth))
+            sizes = 8.0 * np.diff(np.r_[0, fz.prefix_sizes(fm)])[:depth]
+            bits[fm], frozen[fm] = sizes, fz
+        if lam < 1 and (tree_time is None or bf_time is None):  # all formats decode to the same float64 trees
+            tree_time, bf_time = self._measure_times(frozen[formats[0]], keys, negatives, target)
+        common = dict(lam=lam, mu=mu, tree_time=float(tree_time or 1.0), bf_time=float(bf_time or 1.0),
+                      regions=regions, segments=segments)
+        options = []  # (objective, plan, label, model, key_stats, neg_stats)
+        for fm in formats:
+            plan = optimize_cascade(stats[fm][0], stats[fm][1], target, bits[fm], **common)
+            options.append((plan.objective, plan, f"uniform:{fm}", frozen[fm], stats[fm][0], stats[fm][1]))
+        mixed_bits = {fm: b + 8.0 for fm, b in bits.items()}  # one format byte per tree in a mixed blob
+        for _, ai, steps, fmts in optimize_cascade_formats(stats, mixed_bits, target, **common)[: int(config.get("mixed_candidates", 2))]:
+            if len(set(fmts)) == 1:
+                continue  # same as a uniform plan
+            mixed = base.with_tree_formats(fmts)
+            ks, ns = mixed.staged_raw_scores(keys), mixed.staged_raw_scores(negatives)
+            plan = evaluate_structure(ks, ns, target, 8.0 * np.diff(np.r_[0, mixed.prefix_sizes("mixed")]), steps, ai,
+                                      **common)
+            if plan is not None:
+                options.append((plan.objective, plan, "mixed:" + ",".join(fmts), mixed, ks, ns))
+        self.format_report = {label: float(obj) for obj, _, label, *_ in options}
+        _, self.plan, label, model, ks, ns = min(options, key=lambda o: o[0])
+        if self.plan.kind == "bloom":
+            self.model_format = formats[0]
+        elif label.startswith("mixed"):
+            self.model_format, self.tree_formats = "mixed", label.split(":")[1].split(",")
+        else:
+            self.model_format = label.split(":")[1]
+            self.tree_formats = [self.model_format] * self.plan.depth
+        self._assemble(keys, ks, ns, model, seed)
         return self
 
     @staticmethod
@@ -286,7 +349,8 @@ class CascadedLBF(LearnedFilter):
         if self.plan is not None:
             p = self.plan
             d.update(kind=p.kind, alpha=p.alpha, objective=p.objective, planned_bits=p.bits,
-                     expected_trees=p.expected_trees,
+                     expected_trees=p.expected_trees, tree_formats=getattr(self, "tree_formats", []),
+                     format_report=getattr(self, "format_report", {}),
                      expected_fpr=p.expected_fpr, trunk_fpr=[float(x) for x in p.trunk_fpr],
                      branch_fpr=[float(x) for x in p.branch_fpr], final_fpr=[float(x) for x in p.final_fpr])
         return d

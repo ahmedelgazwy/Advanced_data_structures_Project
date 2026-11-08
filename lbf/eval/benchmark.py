@@ -69,6 +69,9 @@ HOLDOUT_SEED = 20_260_927  # fixed, so every method is tuned and measured on the
 LIVE_KEY_CHECKS = 200
 
 
+AUTO = "auto"  # model format chosen by the filter (idea 1, clbf only)
+
+
 class FalseNegativeError(AssertionError):
     """A filter rejected one of its own keys: a correctness bug, never a data point."""
 
@@ -161,24 +164,36 @@ class ModelContext:
     fit_s: float
     data: Data
     _staged: dict[str, np.ndarray] | None = None
+    _staged_eval: dict[str, np.ndarray] = field(default_factory=dict)
 
     @property
     def format(self) -> str:
         return self.spec.get("format", "native")
 
     def staged(self) -> dict[str, np.ndarray]:
-        """Per-tree raw scores (n, trees) of every set, for cascaded filters; computed once."""
+        """Per-tree raw scores (n, trees) of the keys and tuning negatives, for planning cascades."""
         if self._staged is None:
             if not hasattr(self.frozen, "staged_raw_scores"):
                 raise ValueError(f"model family {self.spec['family']!r} has no per-tree scores (clbf needs gbdt)")
-            sets = {"keys": self.data.keys, "tune": self.data.tune, **self.data.evals}
-            self._staged = {name: self.frozen.staged_raw_scores(strings) for name, strings in sets.items()}
+            self._staged = {"keys": self.frozen.staged_raw_scores(self.data.keys),
+                            "tune": self.frozen.staged_raw_scores(self.data.tune)}
         return self._staged
+
+    def staged_eval(self, name: str, depth: int) -> np.ndarray:
+        """Per-tree scores of an evaluation set, only as many trees as a cascade uses (saves memory)."""
+        cached = self._staged_eval.get(name)
+        if cached is None or cached.shape[1] < depth:
+            strings = self.data.evals[name]
+            cached = (self.frozen.staged_raw_scores(strings, depth) if depth else np.zeros((len(strings), 0)))
+            self._staged_eval[name] = cached
+        return cached[:, :depth]
 
 
 def prepare_model(cfg: dict[str, Any], spec: dict[str, Any], data: Data) -> ModelContext:
     t0 = time.perf_counter()
     model = fitted_model(cfg["dataset"], spec, data.keys, data.train)
+    if spec.get("format") == AUTO:  # the filter picks (and freezes) the format itself
+        return ModelContext(dict(spec), model, model, b"", {}, time.perf_counter() - t0, data)
     frozen, blob = freeze_model(model, spec.get("format", "native"))
     digest = blob_digest(blob)
     full_val: dict[str, np.ndarray] = {}
@@ -228,15 +243,25 @@ def run_one(
         raise ValueError(f"variant {cfg['variant']!r} needs a `model` in the config")
     config = {**params, "seed": seed}
     staged = learned and getattr(filter_cls, "score_kind", "final") == "staged"
-    scores = ctx.staged() if staged else (ctx.scores if learned else {})
-    if learned:
+    auto = learned and ctx.format == AUTO
+    if auto and not staged:
+        raise ValueError(f"model format {AUTO!r} is only for clbf (idea 1), not {cfg['variant']!r}")
+    scores = {} if auto else ctx.staged() if staged else (ctx.scores if learned else {})
+    if auto:
+        config.update(model=ctx.model, model_format=AUTO)
+    elif learned:
         given = Scores(blob_digest(ctx.blob), scores["keys"], scores["tune"])
         config.update(model=ctx.model, model_format=ctx.format, **{"staged_scores" if staged else "scores": given})
     t0 = time.perf_counter()
     filt = filter_cls().build(data.keys, data.tune, config)
     build_s = time.perf_counter() - t0
 
-    if learned:
+    if auto:
+        fn = int((~filt.contains_batch(data.keys)).sum())
+        rng = np.random.default_rng(seed)
+        spot = rng.choice(len(data.keys), size=min(LIVE_KEY_CHECKS, len(data.keys)), replace=False)
+        fn += sum(not filt.contains(data.keys[i]) for i in spot)
+    elif learned:
         fn = int((~filt.contains_scored_batch(data.keys, scores["keys"])).sum())
         rng = np.random.default_rng(seed)
         spot = rng.choice(len(data.keys), size=min(LIVE_KEY_CHECKS, len(data.keys)), replace=False)
@@ -247,6 +272,10 @@ def run_one(
         raise FalseNegativeError(f"{cfg['variant']} {params} seed={seed}: {fn} false negatives on the key set")
 
     memory = filt.size_bytes()
+    planned = filt.describe().get("planned_bits")
+    if planned and memory > 1.05 * planned / 8 + 1024:  # e.g. keys duplicated across a threshold
+        print(f"WARNING {cfg['variant']} {params} seed={seed}: built {memory:,} B vs planned {planned / 8:,.0f} B",
+              file=sys.stderr, flush=True)
     n_timing = int(cfg["timing"].get("n_queries", 10_000))
     repeats = int(cfg["timing"].get("repeats", 3))
     base = {
@@ -276,8 +305,11 @@ def run_one(
     rows = []
     rng = np.random.default_rng(seed)
     for name, negatives in data.evals.items():
-        if learned:
-            fp = int(filt.contains_scored_batch(negatives, scores[name]).sum())
+        if auto:
+            fp = int(filt.contains_batch(negatives).sum())
+        elif learned:
+            given = ctx.staged_eval(name, filt.depth) if staged else scores[name]
+            fp = int(filt.contains_scored_batch(negatives, given).sum())
         else:
             fp = false_positive_count(filt, negatives)
         lo, hi = wilson_interval(fp, len(negatives))
@@ -334,13 +366,16 @@ def run_config(cfg: dict[str, Any], overwrite: bool = False, output: str | None 
     data = load_data(cfg)
     overhead = timer_overhead_ns()
     contexts: dict[str, ModelContext] = {}
+    runs = _runs(cfg)
+    last_use = {json.dumps(spec, sort_keys=True): i for i, run in enumerate(runs)
+                for spec in _model_specs(run) if spec is not None}
     rows = []
-    for run in _runs(cfg):
+    for run_index, run in enumerate(runs):
         timing_seeds = set(run["timing"].get("seeds", run["seeds"]))
         for spec in _model_specs(run):
             ctx = None
+            key = json.dumps(spec, sort_keys=True) if spec is not None else None
             if spec is not None:
-                key = json.dumps(spec, sort_keys=True)
                 if key not in contexts:
                     contexts[key] = prepare_model(cfg, spec, data)
                 ctx = contexts[key]
@@ -350,6 +385,8 @@ def run_config(cfg: dict[str, Any], overwrite: bool = False, output: str | None 
                     rows.extend(run_one(run, params, int(seed), data, ctx, overhead, timed=seed in timing_seeds))
                 label = f"{spec['family']}/{spec.get('format', 'native')} {spec.get('params', {})}" if spec else "-"
                 print(f"[{cfg['name']}] {run['variant']} {label} {params} done", file=sys.stderr, flush=True)
+            if key is not None and last_use[key] == run_index:
+                del contexts[key]  # free scores (CLBF's per-tree matrices are ~0.5 GB) once no later run needs them
     out = Path(output or cfg["output"])
     if not out.is_absolute():
         out = splits.REPO_ROOT / out

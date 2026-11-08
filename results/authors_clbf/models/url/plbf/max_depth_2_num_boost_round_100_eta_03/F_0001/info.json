@@ -1,0 +1,12 @@
+{
+  "model_type": "plbf",
+  "ml_model_type": "xgboost",
+  "F": 0.001,
+  "trained_ml_folder_path": "models/url/xgboost/max_depth_2_num_boost_round_100_eta_03",
+  "model_construct_time_ms": 1154,
+  "prepare_time_ms": 65,
+  "calibration_time_ms": 515,
+  "configuration_time_ms": 361,
+  "add_keys_time_ms": 150,
+  "model_size_kb": 252.639
+}

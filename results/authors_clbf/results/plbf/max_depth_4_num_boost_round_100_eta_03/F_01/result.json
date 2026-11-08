@@ -1,0 +1,13 @@
+{
+  "bf_model_folder_path": "models/url/plbf/max_depth_4_num_boost_round_100_eta_03/F_01",
+  "pos_query_ratio": 0,
+  "query_num": 10000,
+  "fpr": 0.0983,
+  "fnr": 0,
+  "query_pos_num": 0,
+  "query_neg_num": 10000,
+  "false_positives": 983,
+  "false_negatives": 0,
+  "test_time_ms": 16.5302,
+  "test_time_list_ms": [15.897999763488769531, 17.059000015258789062, 17.45800018310546875, 17.034999847412109375, 16.88899993896484375, 16.856000900268554688, 16.271999359130859375, 16.066999435424804688, 15.913000106811523438, 15.854999542236328125]
+}

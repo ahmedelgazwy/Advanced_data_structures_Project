@@ -128,3 +128,24 @@ def test_each_key_is_stored_on_one_terminal_path():
     if f.depth > 1:
         terminal = sum(bf.n for bf in (*f.branches, *f.finals))
         assert terminal <= 1.01 * len(keys)
+
+
+def test_a_branch_threshold_on_the_top_tied_score_does_not_duplicate_keys():
+    """Regression (words data): the alpha = 0.1 branch threshold equalled the largest stage-1 score,
+    shared by half the keys; with no gap above it, those keys were stored on both paths."""
+    from lbf.optimize.cascade import CascadePlan
+
+    keys, tune, _, model = dataset(True)
+    full, _ = freeze_model(model, "compact")
+    ks, ns = full.staged_raw_scores(keys, 2), full.staged_raw_scores(tune, 2)
+    top = max(ks[:, 0].max(), ns[:, 0].max())
+    ks[: len(keys) // 2, 0] = top  # half the keys tie at the top score
+    plan = CascadePlan(depth=2, trunk_fpr=np.array([0.5, 1.0]), branch_fpr=np.array([0.01]),
+                       final_fpr=np.array([0.01, 0.01]), branch_thresholds=np.array([top]),
+                       final_thresholds=np.array([np.median(ks[:, 1])]), objective=0.0, bits=0.0,
+                       expected_fpr=0.01, alpha=0.1, kind="cascade")
+    f = CascadedLBF()
+    f.model_format, f.plan = "compact", plan
+    f._assemble(keys, ks, ns, full, seed=0)
+    assert f.branches[0].n == 0  # nothing scores above the top score
+    assert sum(bf.n for bf in f.finals) == len(keys)

@@ -1,0 +1,18 @@
+# Phase 4 development run for the cascaded LBF on the words dataset. CLBF may use any
+# prefix of the 280-tree GBDT (it chooses d), in both serialization formats.
+# Part 1 sweeps the target FPR at lambda = 1 (memory only); part 2 fixes
+# F = 0.1% and sweeps lambda (memory vs reject time), as in the CLBF paper.
+# Tuned on half of val, measured on the other half; no test access.
+name: clbf_words_dev
+dataset: words
+eval: {split: val}
+variant: clbf
+seeds: [0, 1, 2]
+timing: {n_queries: 300, repeats: 1, seeds: [0]}
+models:
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: compact}
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: native}
+runs:
+  - {grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  - {grid: {fpr: [0.001], lam: [0.0, 0.5, 0.9, 0.99, 0.999]}, seeds: [0]}
+output: results/clbf_words_dev.csv

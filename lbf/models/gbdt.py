@@ -8,7 +8,9 @@ from typing import Sequence
 import numpy as np
 
 from lbf.models.base import Model
-from lbf.models.features import url_features, url_features_one
+from lbf.models import gbdt_quantized as quantized
+from lbf.models.features import (CHAR_FEATURE_NAMES, char_features, char_features_one, url_features,
+                                 url_features_one)
 from lbf.utils.hashing import Key, to_bytes
 from lbf.utils.serialization import check_header, pack_header
 
@@ -57,6 +59,12 @@ class GBDTModel(Model):
     COMPACT_MAGIC = b"LBFC"
     QUANT_MAGIC = b"LBFQ"
     VERSION = 1
+    # Feature functions (batch and one row) and width; subclasses swap these for other key types.
+    FEATURES = staticmethod(url_features)
+    FEATURE_ROW = staticmethod(url_features_one)
+    N_FEATURES = 20
+    # Every URL feature is a whole number, so integer (floored) thresholds keep every split decision.
+    INTEGRAL_FEATURES = True
 
     def __init__(self, seed: int = 0, n_estimators: int = 100, num_leaves: int = 31, learning_rate: float = 0.1):
         self.seed = seed
@@ -74,7 +82,7 @@ class GBDTModel(Model):
         if not len(keys) or not len(negatives):
             raise ValueError("GBDT training needs both keys and negatives")
         urls = [to_bytes(x).decode("utf-8") for x in [*keys, *negatives]]
-        x = url_features(urls)
+        x = self.FEATURES(urls)
         y = np.r_[np.ones(len(keys)), np.zeros(len(negatives))]
         model = lgb.LGBMClassifier(
             n_estimators=self.n_estimators, num_leaves=self.num_leaves,
@@ -119,7 +127,7 @@ class GBDTModel(Model):
             self._export_trees()
         if self._scalar_trees is None:
             self._scalar_trees = [(s.tolist(), leaves.tolist()) for s, leaves in self._trees]
-        features = url_features_one(to_bytes(x).decode("utf-8"))
+        features = self.FEATURE_ROW(to_bytes(x).decode("utf-8"))
         raw = 0.0
         for splits, leaves in self._scalar_trees[:d]:
             node = 0 if splits else -1
@@ -139,7 +147,7 @@ class GBDTModel(Model):
         if not len(xs):
             return np.empty(0, dtype=np.float64)
         urls = [to_bytes(x).decode("utf-8") for x in xs]
-        features = url_features(urls)
+        features = self.FEATURES(urls)
         if self._booster is not None:
             scores = self._booster.predict(features, num_iteration=int(d), num_threads=1)
         else:
@@ -182,7 +190,7 @@ class GBDTModel(Model):
 
     def features_batch(self, xs: Sequence[Key]) -> np.ndarray:
         """Extract reusable feature rows for incremental batch tree evaluation."""
-        return url_features([to_bytes(v).decode("utf-8") for v in xs]).to_numpy()
+        return self.FEATURES([to_bytes(v).decode("utf-8") for v in xs]).to_numpy()
 
     def tree_raw_scores(self, features: np.ndarray, index: int) -> np.ndarray:
         """Contribution of zero-based tree `index`, without re-extracting features."""
@@ -191,8 +199,8 @@ class GBDTModel(Model):
         if self._trees is None:
             self._export_trees()
         features = np.asarray(features)
-        if features.ndim != 2 or features.shape[1] != 20:
-            raise ValueError("features must have shape (n, 20)")
+        if features.ndim != 2 or features.shape[1] != self.N_FEATURES:
+            raise ValueError(f"features must have shape (n, {self.N_FEATURES})")
         splits, leaves = self._trees[index]
         nodes = np.full(len(features), 0 if len(splits) else -1, dtype=np.int32)
         while (nodes >= 0).any():
@@ -208,21 +216,29 @@ class GBDTModel(Model):
         """A model made of the first d trees (same format as this one)."""
         if isinstance(d, bool) or not isinstance(d, (int, np.integer)) or not 1 <= d <= self.num_trees:
             raise ValueError("prefix must be an integer in [1, num_trees]")
-        model = GBDTModel(self.seed, int(d), self.num_leaves, self.learning_rate)
+        model = type(self)(self.seed, int(d), self.num_leaves, self.learning_rate)
         if self._booster is not None:
             import lightgbm as lgb
 
             model._booster = lgb.Booster(model_str=self._booster.model_to_string(num_iteration=int(d)))
         if self._trees is not None:
             model._trees = self._trees[: int(d)]
+        if self._format == "mixed":
+            model._tree_formats = self._tree_formats[: int(d)]
         model._format = self._format
         return model
 
     def prefix_sizes(self, fmt: str | None = None) -> np.ndarray:
         """Serialized bytes of the 1-, 2-, ..., T-tree prefix models in `fmt`."""
         fmt = fmt or self._format
-        if fmt not in ('native', 'compact', 'quantized'):
+        if fmt == "mixed":
+            return quantized.mixed_prefix_sizes(self._trees, self._tree_formats, self.INTEGRAL_FEATURES)
+        if fmt not in ("native", "compact", "quantized", *quantized.FORMATS):
             raise ValueError(f"unknown GBDT format {fmt!r}")
+        if fmt in quantized.FORMATS:
+            if self._trees is None:
+                self._export_trees()
+            return quantized.prefix_sizes(self._trees, fmt, self.INTEGRAL_FEATURES)
         if fmt == "native":
             if self._booster is None:
                 raise ValueError("a compact-only model has no native LightGBM dump")
@@ -232,9 +248,22 @@ class GBDTModel(Model):
         if self._trees is None:
             self._export_trees()
         if fmt == 'quantized':
+            self._require_integral()
             return 9 + np.cumsum([len(_quant_tree(s, leaves)) for s, leaves in self._trees])
         tree_sizes = [_TREE_HEADER.size + s.nbytes + leaves.nbytes for s, leaves in self._trees]
         return len(pack_header(self.COMPACT_MAGIC, self.VERSION)) + 4 + np.cumsum(tree_sizes)
+
+    def with_tree_formats(self, formats: list[str]) -> "GBDTModel":
+        """The first len(formats) trees, tree i stored in formats[i] (q32 / q16 / q8): the "mixed" format."""
+        if self._trees is None:
+            self._export_trees()
+        if not 1 <= len(formats) <= len(self._trees):
+            raise ValueError("need between 1 and num_trees formats")
+        model = type(self)(self.seed, len(formats), self.num_leaves, self.learning_rate)
+        model._trees = quantized.quantize_trees(self._trees[: len(formats)], list(formats),
+                                                self.INTEGRAL_FEATURES)
+        model._tree_formats, model._format = list(formats), "mixed"
+        return model
 
     def _export_trees(self) -> None:
         trees = []
@@ -272,6 +301,12 @@ class GBDTModel(Model):
         Serialized size is not resident inference memory (arrays are expanded).
         """
         fmt = fmt or self._format
+        if fmt == "mixed":  # idea 1: one quantized format per tree
+            return quantized.encode_mixed(self._trees, self._tree_formats, self.INTEGRAL_FEATURES)
+        if fmt in quantized.FORMATS:  # idea 1: q32 / q16 / q8 tree encodings
+            if self._trees is None:
+                self._export_trees()
+            return quantized.encode(self._trees, fmt, self.INTEGRAL_FEATURES)
         if fmt not in ("native", "compact", "quantized"):
             raise ValueError(f"unknown GBDT format {fmt!r}")
         if self._booster is None and self._trees is None:
@@ -283,6 +318,7 @@ class GBDTModel(Model):
         if self._trees is None:
             self._export_trees()
         if fmt == 'quantized':
+            self._require_integral()
             return (pack_header(self.QUANT_MAGIC, self.VERSION) + struct.pack('<I', len(self._trees))
                     + b''.join(_quant_tree(s, leaves) for s, leaves in self._trees))
         parts = [pack_header(self.COMPACT_MAGIC, self.VERSION), struct.pack("<I", len(self._trees))]
@@ -290,14 +326,26 @@ class GBDTModel(Model):
             parts.extend((_TREE_HEADER.pack(len(splits), len(leaves)), splits.tobytes(), leaves.tobytes()))
         return b"".join(parts)
 
+    def _require_integral(self) -> None:
+        if not self.INTEGRAL_FEATURES:
+            raise ValueError(f"the 'quantized' format floors thresholds, which is exact only for integral "
+                             f"features; {self.name!r} has fractional ones (use q32 / q16 / q8)")
+
     def size_bytes(self, fmt: str | None = None) -> int:
         return len(self.to_bytes(fmt))
 
     @classmethod
     def from_bytes(cls, blob: bytes) -> "GBDTModel":
         model = cls()
+        if blob[:4] == quantized.MIXED_MAGIC:
+            model._tree_formats, model._trees = quantized.decode_mixed(blob, _SPLIT_DTYPE, cls.N_FEATURES)
+            model._format = "mixed"
+            return model
+        if quantized.is_quantized(blob):
+            model._format, model._trees = quantized.decode(blob, _SPLIT_DTYPE, cls.N_FEATURES)
+            return model
         if blob[:4] in (cls.COMPACT_MAGIC, cls.QUANT_MAGIC):
-            quantized = blob[:4] == cls.QUANT_MAGIC
+            is_quant = blob[:4] == cls.QUANT_MAGIC
             off = check_header(blob, blob[:4], cls.VERSION)
             if len(blob) < off + 4:
                 raise ValueError("truncated compact GBDT")
@@ -305,13 +353,13 @@ class GBDTModel(Model):
             off += 4
             trees = []
             for _ in range(n_trees):
-                header = _QUANT_TREE_HEADER if quantized else _TREE_HEADER
+                header = _QUANT_TREE_HEADER if is_quant else _TREE_HEADER
                 if len(blob) < off + header.size:
                     raise ValueError("truncated compact tree header")
                 params = header.unpack_from(blob, off)
                 n_splits, n_leaves = params[:2]
-                dtype = _quant_dtype(*params[2:]) if quantized else _SPLIT_DTYPE
-                leaf_dtype = '<f2' if quantized else '<f8'
+                dtype = _quant_dtype(*params[2:]) if is_quant else _SPLIT_DTYPE
+                leaf_dtype = '<f2' if is_quant else '<f8'
                 off += header.size
                 end = off + n_splits * dtype.itemsize + n_leaves * np.dtype(leaf_dtype).itemsize
                 if n_leaves != n_splits + 1 or len(blob) < end:
@@ -323,7 +371,7 @@ class GBDTModel(Model):
                 off = end
                 if not np.isfinite(splits["threshold"]).all() or not np.isfinite(leaves).all():
                     raise ValueError("non-finite compact tree value")
-                if (splits["feature"] >= 20).any() or (splits["flags"] > 3).any():
+                if (splits["feature"] >= cls.N_FEATURES).any() or (splits["flags"] > 3).any():
                     raise ValueError("invalid compact split")
                 for children in (splits["left"], splits["right"]):
                     if ((children < -n_leaves) | (children >= n_splits)).any():
@@ -346,10 +394,23 @@ class GBDTModel(Model):
             if not trees or off != len(blob):
                 raise ValueError("invalid compact GBDT payload")
             model._trees = trees
-            model._format = "quantized" if quantized else "compact"
+            model._format = "quantized" if is_quant else "compact"
         else:
             import lightgbm as lgb
 
             off = check_header(blob, cls.MAGIC, cls.VERSION)
             model._booster = lgb.Booster(model_str=blob[off:].decode("utf-8"))
         return model
+
+
+class CharGBDTModel(GBDTModel):
+    """The same GBDT on generic character statistics, for word-like keys (`features.char_features`)."""
+
+    name = "gbdt_chars"
+    MAGIC = b"LBFW"
+    COMPACT_MAGIC = b"LBFV"
+    QUANT_MAGIC = b"LBFR"
+    FEATURES = staticmethod(char_features)
+    FEATURE_ROW = staticmethod(char_features_one)
+    N_FEATURES = len(CHAR_FEATURE_NAMES)
+    INTEGRAL_FEATURES = False  # frequencies and ratios: thresholds must stay (rounded-down) floats

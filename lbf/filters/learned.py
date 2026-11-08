@@ -39,9 +39,10 @@ SCORE_MARGIN = 1e-6
 
 def model_registry() -> dict[str, type[Model]]:
     """Model classes by their `name`, for restoring serialized filters."""
-    from lbf.models import CharacterCNN, CharacterGRU, GBDTModel, HashStubModel, TinyTransformer
+    from lbf.models import CharacterCNN, CharacterGRU, CharGBDTModel, GBDTModel, HashStubModel, TinyTransformer
 
-    registry = {cls.name: cls for cls in (HashStubModel, GBDTModel, CharacterCNN, CharacterGRU, TinyTransformer)}
+    registry = {cls.name: cls for cls in (HashStubModel, GBDTModel, CharGBDTModel, CharacterCNN, CharacterGRU,
+                                          TinyTransformer)}
     registry.update(_EXTRA_MODELS)
     return registry
 
@@ -197,17 +198,32 @@ def separate_thresholds(thresholds: np.ndarray, scores: np.ndarray, ties: str) -
     """
     t = np.array(thresholds, dtype=np.float64, copy=True)
     u = np.unique(np.asarray(scores, dtype=np.float64))
+    if not len(u):
+        return t
+    # A threshold at or beyond the extreme scores has no gap on one side: move it half the
+    # outermost gap outside the range. (A CLBF branch threshold taken from the top tied score
+    # once stored 190k keys on both paths.)
+    below = u[0] - (u[1] - u[0] if len(u) > 1 else max(abs(u[0]), 1.0)) / 2
+    above = u[-1] + (u[-1] - u[-2] if len(u) > 1 else max(abs(u[-1]), 1.0)) / 2
     for i, x in enumerate(t):
-        if not np.isfinite(x) or len(u) < 2:
+        if not np.isfinite(x):
             continue
         if ties == "left":
             j = int(np.searchsorted(u, x, side="right")) - 1  # u[j] <= x < u[j+1]
-            if 0 <= j < len(u) - 1:
+            if j < 0:
+                t[i] = below if below < u[0] else x
+            elif j == len(u) - 1:
+                t[i] = above if above > u[-1] else x
+            else:
                 mid = (u[j] + u[j + 1]) / 2
                 t[i] = mid if u[j] <= mid < u[j + 1] else u[j]
         else:
             j = int(np.searchsorted(u, x, side="left"))  # u[j-1] < x <= u[j]
-            if 0 < j < len(u):
+            if j == 0:
+                t[i] = below if below < u[0] else x
+            elif j == len(u):
+                t[i] = above if above > u[-1] else x
+            else:
                 mid = (u[j - 1] + u[j]) / 2
                 t[i] = mid if u[j - 1] < mid <= u[j] else u[j]
     return t
