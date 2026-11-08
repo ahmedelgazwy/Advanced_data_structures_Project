@@ -126,18 +126,31 @@ A CLBF pays for every tree it keeps, so the bytes per tree are part of the optim
 a fixed overhead. Idea 1 makes the storage format of each tree a decision variable.
 
 **Quantized tree formats** (`lbf/models/gbdt_quantized.py`), usable by every learned filter
-(`format: q32 | q16 | q8`):
+(`format: q32 | q16 | q8`). Each split stores feature, flags, threshold and two child indices
+(int8, or int16 in trees over 127 splits); each tree stores its split count as uint16.
 
-| Format | Split (feature, flags, threshold, children) | Leaves | Max score change (56-tree URL model) | Bytes (56 trees) |
-|---|---|---|---|---|
-| compact (Phase 3) | 18 B, float64 threshold | float64 | 0 | 44,585 |
-| q32 | 8 B, threshold rounded **down** to float32 | float32 | 7e-9 | 20,506 |
-| q16 | 8 B, as q32 | float16 | 6e-5 | 17,034 |
-| q8 | 8 B, as q32 | int8 + one float32 scale per tree | 3e-3 | 15,522 |
+| Format | Threshold | Leaves | URL, 56 trees | Words, 56 trees | Max raw-score change (URL / words) |
+|---|---|---|---|---|---|
+| native (LightGBM text) | text | text | 199,979 B | 203,692 B | 0 |
+| compact (Ruben, Phase 3) | float64 | float64 | 44,585 B | 44,585 B | 0 |
+| `quantized` (Ruben, Oct 27) | floored integer, per tree | float16 | 15,801 B | not allowed | 9e-4 |
+| q32 | integer (URL) / float32 (words) | float32 | 15,467 B | 20,507 B | 1e-7 / 6e-8 |
+| q16 | integer (URL) / float32 (words) | float16 | 11,995 B | 17,035 B | 9e-4 / 5e-4 |
+| q8 | integer (URL) / float32 (words) | int8 + one float32 scale per tree | 10,483 B | 15,523 B | 4e-2 / 1e-2 |
 
-- **Thresholds are lossless.** Features are float32, and for float32 v, v ≤ t ⇔ v ≤ t32 when
-  t32 is the largest float32 not above t. So no split decision ever changes; only the leaf
-  values lose precision (`test_q32_keeps_every_split_decision`).
+- **Thresholds are lossless.**
+  - When every feature is a whole number (`GBDTModel.INTEGRAL_FEATURES`, the 20 URL counts),
+    thresholds are stored as floor(t) in 1, 2 or 4 unsigned bytes: for an integer v,
+    v ≤ t ⇔ v ≤ floor(t). This is Ruben's `quantized` idea; q16 therefore gives exactly the
+    same scores as `quantized`, in 24% fewer bytes (tighter child and tree headers).
+  - Otherwise (the words model's frequencies and ratios) thresholds are rounded **down** to
+    float32: for float32 v, v ≤ t ⇔ v ≤ t32 when t32 is the largest float32 not above t.
+    `quantized` would floor these and change split decisions, so `CharGBDTModel` refuses it.
+  - Either way no split decision changes; only the leaves lose precision
+    (`test_q32_keeps_every_split_decision`, `test_url_formats_use_exact_integer_thresholds`).
+- **Exact prefix sizes.** Field widths depend on the trees encoded, and a CLBF stores a
+  truncated model, so `prefix_sizes` computes every prefix with that prefix's own widths
+  (`test_every_prefix_size_is_exact`).
 - **Zero false negatives still hold.** Filters freeze the model in its stored format and score
   only with that copy (rule 1 above). Quantization changes the scores, and the filter is built
   on the changed scores.
