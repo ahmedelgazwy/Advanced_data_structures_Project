@@ -27,7 +27,7 @@ def _load(*names: str) -> pd.DataFrame:
     df["lam"] = df["params"].map(lambda s: json.loads(s).get("lam", 1.0))
     df["model_config"] = df["model_config"].fillna("")
     df["model_format"] = df["model_format"].fillna("")
-    df["trees"] = df["model_config"].map(lambda s: json.loads(s)["params"]["n_estimators"] if s else 0)
+    df["trees"] = df["model_config"].map(lambda s: json.loads(s)["params"].get("n_estimators", 0) if s else 0)
     df["detail"] = df["details"].map(json.loads)
     return df
 
@@ -36,7 +36,8 @@ def best_per_target(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     """Per group and target: the configuration with the least mean memory, with its mean measured FPR."""
     g = df.groupby([*by, "model_config", "target_fpr"]).agg(
         kb=("memory_bytes", lambda x: x.mean() / 1000), fpr=("fpr", "mean"), fp=("fp_count", "sum"),
-        n=("n_eval", "sum"), trees=("trees", "first"), fmt=("model_format", "first")).reset_index()
+        n=("n_eval", "sum"), trees=("trees", "first"), fmt=("model_format", "first"), family=("model", "first"),
+        depth=("detail", lambda d: np.mean([x.get("depth", np.nan) for x in d]))).reset_index()
     return g.loc[g.groupby([*by, "target_fpr"])["kb"].idxmin()]
 
 
@@ -59,6 +60,14 @@ def frontier_table(df: pd.DataFrame, eval_set: str, by: str = "variant", order=N
     return "\n".join(lines)
 
 
+def _model_label(row: pd.Series) -> str:
+    if not str(row["family"]).startswith("gbdt"):
+        return f"{row['family']}, {row['fmt']}"
+    if not np.isnan(row["depth"]):  # CLBF stores a depth-d prefix of its candidate model
+        return f"d={row['depth']:.0f} of {int(row['trees'])} trees, {row['fmt']}"
+    return f"{int(row['trees'])} trees, {row['fmt']}"
+
+
 def chosen_models_table(df: pd.DataFrame, eval_set: str) -> str:
     part = df[(df["eval_set"] == eval_set) & (df["lam"] == 1.0) & (df["variant"] != "bloom")]
     best = best_per_target(part, ["variant"])
@@ -66,8 +75,7 @@ def chosen_models_table(df: pd.DataFrame, eval_set: str) -> str:
     lines = ["| | " + " | ".join(f"{t:.1%}" for t in targets) + " |", "|---" * (len(targets) + 1) + "|"]
     for v in [v for v in NAMES if v in set(best["variant"])]:
         b = best[best["variant"] == v].set_index("target_fpr")
-        lines.append(f"| {NAMES.get(v, v)} | " + " | ".join(f"{int(b.loc[t, 'trees'])} trees, {b.loc[t, 'fmt']}"
-                                                       for t in targets) + " |")
+        lines.append(f"| {NAMES.get(v, v)} | " + " | ".join(_model_label(b.loc[t]) for t in targets) + " |")
     return "\n".join(lines)
 
 

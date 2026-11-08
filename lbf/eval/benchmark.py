@@ -272,7 +272,10 @@ def run_one(
         raise FalseNegativeError(f"{cfg['variant']} {params} seed={seed}: {fn} false negatives on the key set")
 
     memory = filt.size_bytes()
-    planned = filt.describe().get("planned_bits")
+    desc = filt.describe()
+    planned = desc.get("planned_bits")
+    if planned and cfg["variant"] == "adabf":  # Ada-BF plans its bit array only; CLBF plans model + filters
+        planned += 8 * desc.get("model_bytes", 0)
     if planned and memory > 1.05 * planned / 8 + 1024:  # e.g. keys duplicated across a threshold
         print(f"WARNING {cfg['variant']} {params} seed={seed}: built {memory:,} B vs planned {planned / 8:,.0f} B",
               file=sys.stderr, flush=True)

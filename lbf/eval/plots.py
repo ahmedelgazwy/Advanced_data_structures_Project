@@ -333,7 +333,7 @@ def clbf_tradeoff(path: Path, target: float = 0.001, dataset: str = "url",
             ax.annotate(label, (x, y), textcoords="offset points", xytext=(6, 6 if i % 2 else -12),
                         fontsize=7.5, color=INK_2)
     ax.set_xscale("symlog", linthresh=0.1)
-    ax.set_xlim(-0.01, 20)
+    ax.set_xlim(-0.01, max(20, 1.5 * df["trees"].max()))
     ax.xaxis.set_major_formatter(matplotlib.ticker.StrMethodFormatter("{x:g}"))
     ax.set_xlabel("Expected trees evaluated per negative query (reject cost, symlog scale)")
     ax.set_ylabel(f"Total memory at {target:.1%} target FPR (KB)")
@@ -342,7 +342,9 @@ def clbf_tradeoff(path: Path, target: float = 0.001, dataset: str = "url",
     ax.legend(fontsize=8)
     ax.set_title(f"{DATASET_LABEL[dataset]} CLBF: trading memory for faster rejection (λ sweep, 280-tree GBDT)")
     fig.tight_layout()
-    name = "phase4_clbf_lambda.png" if dataset == "url" and len(formats) == 2 else f"clbf_lambda_{dataset}.png"
+    name = "phase4_clbf_lambda.png" if dataset == "url" else f"clbf_lambda_{dataset}.png"
+    if tuple(formats) != ("compact", "native"):  # e.g. the idea-1 sweep must not overwrite the Phase 4 figure
+        name = f"clbf_lambda_{dataset}_{'_'.join(formats)}.png"
     return _save(fig, name)
 
 
