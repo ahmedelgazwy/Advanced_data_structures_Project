@@ -1,0 +1,20 @@
+# FINAL benchmark of the revised CLBF (idea 1, round 2) on words: test split + 1 shift set.
+# Same protocol as final_words.yaml (thresholds tuned on the full validation split,
+# 5 seeds, configuration per target chosen by memory only). Only CLBF changed since that
+# run: the optimizer charges fixed per-filter bytes and filters are stored compactly.
+# scripts/run_round2.sh runs this only after scripts/check_round2_gate.py passes on the
+# development results. Frozen 2026-11-08, before any run.
+name: final_clbf_v2_words
+dataset: words
+eval: {split: test, shifted: all}
+variant: clbf
+seeds: [0, 1, 2, 3, 4]
+timing: {n_queries: 300, repeats: 1, seeds: [0]}
+runs:
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: native}], grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: compact}], grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q16}], grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q8}], grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: auto}], params: {max_depth: 100}, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: auto}], params: {max_depth: 100}, grid: {fpr: [0.001], lam: [0.5, 0.9, 0.99, 0.999, 1.0]}}
+output: results/final_clbf_v2_words.csv

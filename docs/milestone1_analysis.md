@@ -244,8 +244,9 @@ the next tree, then branch to a terminal BF or continue to the next stage. At th
 stage, use the score's final-region BF. Each key is inserted into every trunk on its route
 and the corresponding terminal filter; near boundaries it is covered on both paths.
 Truncation must preserve prefix scores. No key can fail its route under the shared
-assumptions. The Python query actually computes *all d staged scores first*, then routes;
-it does not yet realize lazy tree evaluation [I6].
+assumptions. *(Milestone 1 text: the Python query computed all d staged scores first. Since
+commit a60409e queries are lazy: features are extracted once and tree i is evaluated only
+for queries that pass trunk i; see §7a for measured reject times.)* [I6].
 
 **Space.** Persistent bits are s_d + sum trunk m_i + sum branch m_i + sum final m_i +
 O(d+r) metadata. A key can be present in several trunks, so total filter populations must
@@ -292,6 +293,68 @@ stages in the lazy design. It needs a staged boosting interface (currently GBDT)
 filters, more tuning/statistics, and an approximate execution-cost model. The discrete
 search/fallbacks do not establish global continuous optimality or guarantee that real
 serialized memory never exceeds classic BF: the optimizer sizes bitmaps by formula.
+
+## 7a. Idea 1 additions and measured costs (Person B, November 2026)
+
+This section extends §7 with the parts added in Phase 5 and idea 1. It uses the same
+notation: D candidate trees, P trunk-FPR levels, r final regions, N segments, A + 1
+branch-threshold candidates, n keys, v tuning negatives.
+
+**Quantized tree encodings** (`lbf/models/gbdt_quantized.py`).
+- Encoding and decoding are O(S + L) for S splits and L leaves in total.
+- Prefix sizes for all D prefixes are O(D) after one pass, computed with each prefix's own
+  field widths, so a truncated model's bytes equal the planned bytes.
+- Space per split is 2 + w_t + 2 w_c bytes, plus 2 bytes per tree and 4, 2 or 1 bytes per
+  leaf (q32 / q16 / q8; q8 adds one 4-byte scale per tree). Threshold width w_t is 1, 2 or
+  4 for integral features and 4 otherwise; child width w_c is 1 or 2.
+- The mixed format adds one byte per tree.
+
+**Per-stage format DP** (`optimize_cascade_formats`). For |F| candidate formats, every
+stage picks a format inside the stage × trunk-level DP:
+- statistics per format and candidate: O((A+1) |F| D [t log(N+1) + r N^2]);
+- the DP itself: O((A+1) |F| D P^2), versus O((A+1) D P^2) for one format.
+
+The best c plans are then re-planned exactly on the mixed model (`evaluate_structure`, one
+statistics pass each) after scoring keys and negatives with it, O(c (n+v) Σ h_i). Scoring
+the |F| uniform models costs |F| times the staged scoring of §7. In practice the |F| = 3
+formats share split structure, so only the leaf values differ.
+
+**Fixed costs per stored filter** (`FixedCosts`, round 2). Each stage adds a constant to its
+DP cell:
+- 6 bytes for a filter that stores bits, 1 byte for an accept-all or empty one;
+- 8 bytes per branch threshold, and r filters plus r−1 thresholds for the final stage.
+
+This changes no complexity term, but it makes the objective equal to the serialized size.
+Before the change, deep cascades were built up to 4.7% over plan.
+
+**Measured costs** (final benchmark, server, 2 × Xeon Gold 6226R, one core per run; medians):
+
+| | Build (s), URL | Build (s), words | Reject at 1% (µs), URL | Reject at 1% (µs), words |
+|---|---|---|---|---|
+| Bloom filter | 0.08 | 0.14 | 1.0 | 1.0 |
+| LBF / sandwiched (GBDT) | 0.06 | 0.19 | 101 / 108 | 80 / 3 |
+| PLBF (GBDT) | 0.14 | 0.26 | 120 | 92 |
+| Ada-BF (GBDT) | 1.30 | 1.98 | 116 | 100 |
+| CLBF (GBDT, all formats) | 25.7 | 48.8 | 126 | 5.9 |
+| PLBF with CNN / transformer / GRU (URL) | 0.13–0.14 | n/a | 152 / 388 / 2,300 | n/a |
+
+- **Building.** CLBF builds take 20–40× longer than PLBF builds. Most of that is the
+  per-tree scoring and the (A+1) × stage-statistics passes, not the configuration DP.
+- **Rejecting.** Lazy queries make rejection cheap whenever early trunk filters stop most
+  negatives: on words, CLBF rejects in 5.9 µs while PLBF, which always scores, needs 92 µs.
+  The sandwiched LBF's initial filter has the same effect (3 µs).
+- **The λ trade-off** on URLs, q8 trees, 0.1% target (test):
+
+  | λ | KB | Trees per negative | Depth | Mean reject (µs) |
+  |---|---|---|---|---|
+  | 1 | 151.5 | 57.5 | 59 | 349 |
+  | 0.999 | 156.6 | 4.5 | 15 | 67 |
+  | 0.99 | 160.7 | 2.0 | 9 | 55 |
+  | 0.9 | 182.6 | 0.5 | 1 | 26 |
+
+  The optimizer's tree count predicts the measured reject time well. The λ = 1 and λ = 0.999
+  points imply about 5.3 µs per tree, plus about 43 µs of feature extraction once a query
+  reaches its first tree.
 
 ## 8. Comparison summary
 

@@ -142,6 +142,9 @@ FPR under shift.
 | Ada-BF | **150.7** | 105.1 | 87.1 | 68.5 | 46.6 |
 | CLBF | 151.5 | 104.4 | **84.5** | 66.8 | 46.0 |
 
+Figure: `report/figures/final_url_gbdt.png`, the same panels as `final_url.png` with every
+variant restricted to GBDT models (like for like with CLBF).
+
 **PLBF memory (KB) and query time per model family:**
 
 | Model | 0.1% | 1% | 5% | Mean query time (server) |

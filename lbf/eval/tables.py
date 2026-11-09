@@ -18,7 +18,7 @@ from lbf.data.splits import REPO_ROOT
 
 RESULTS = REPO_ROOT / "results"
 NAMES = {"bloom": "Bloom filter", "lbf": "LBF", "sandwiched": "Sandwiched LBF", "plbf": "PLBF", "adabf": "Ada-BF",
-         "clbf": "CLBF"}
+         "clbf": "CLBF", "clbf_v2": "CLBF, revised optimizer"}
 
 
 def _load(*names: str) -> pd.DataFrame:
@@ -66,6 +66,18 @@ def _model_label(row: pd.Series) -> str:
     if not np.isnan(row["depth"]):  # CLBF stores a depth-d prefix of its candidate model
         return f"d={row['depth']:.0f} of {int(row['trees'])} trees, {row['fmt']}"
     return f"{int(row['trees'])} trees, {row['fmt']}"
+
+
+def bits_per_key_table(df: pd.DataFrame, eval_set: str) -> str:
+    part = df[(df["eval_set"] == eval_set) & (df["lam"] == 1.0)]
+    best = best_per_target(part, ["variant"])
+    n_keys = int(part["n_keys"].iloc[0])
+    targets = sorted(best["target_fpr"].unique())
+    lines = ["| | " + " | ".join(f"{t:.1%}" for t in targets) + " |", "|---" * (len(targets) + 1) + "|"]
+    for v in [v for v in NAMES if v in set(best["variant"])]:
+        b = best[best["variant"] == v].set_index("target_fpr")
+        lines.append(f"| {NAMES[v]} | " + " | ".join(f"{8000 * b.loc[t, 'kb'] / n_keys:.2f}" for t in targets) + " |")
+    return "\n".join(lines)
 
 
 def chosen_models_table(df: pd.DataFrame, eval_set: str) -> str:
@@ -133,16 +145,126 @@ def shift_table(df: pd.DataFrame, target: float = 0.01) -> str:
     return "\n".join(lines)
 
 
+# ------------------------------------------------------------------ idea 1, round 2
+ABLATIONS = [  # (label, params that identify the run); "full" is the plain q8 CLBF
+    ("full CLBF (q8)", {}),
+    ("no branch exits", {"branches": False}),
+    ("no trunk filters", {"trunks": False}),
+    ("one final region", {"regions": 1}),
+    ("forced depth 1", {"fixed_depth": 1}),
+    ("forced depth 280 (whole model)", {"fixed_depth": 280}),
+    ("reference objective (no fixed costs)", {"fixed_costs": False}),
+]
+_ABLATION_KEYS = {"branches", "trunks", "regions", "fixed_depth", "allow_bloom", "fixed_costs"}
+
+
+def _ablation_label(params: dict) -> str | None:
+    keys = _ABLATION_KEYS & set(params)
+    for label, match in ABLATIONS:
+        if set(match) == keys - {"allow_bloom"} and all(params.get(k) == v for k, v in match.items()):
+            return label
+    return None
+
+
+def _clbf_rows(name: str, eval_set: str) -> pd.DataFrame:
+    df = _load(name)
+    df = df[(df["variant"] == "clbf") & (df["eval_set"] == eval_set)].copy()
+    params = df["params"].map(json.loads)
+    df["ablation"] = params.map(_ablation_label)
+    df["planned"] = df["detail"].map(lambda x: x.get("planned_bits", np.nan) / 8)
+    df["depth"] = df["detail"].map(lambda x: x.get("depth", np.nan))
+    df["trees_per_negative"] = df["detail"].map(lambda x: x.get("expected_trees", np.nan))
+    return df
+
+
+def round2_format_table(dataset: str, name: str, eval_set: str) -> str:
+    """CLBF per storage format at lambda = 1: KB (measured FPR), depth, and built-vs-planned gap."""
+    df = _clbf_rows(name, eval_set)
+    plain = df[(df["lam"] == 1.0) & (df["params"].map(lambda s: not (_ABLATION_KEYS & set(json.loads(s)))))]
+    g = plain.groupby(["model_format", "target_fpr"]).agg(
+        kb=("memory_bytes", lambda x: x.mean() / 1000), fpr=("fpr", "mean"), depth=("depth", "mean"),
+        gap=("memory_bytes", "mean"), planned=("planned", "mean")).reset_index()
+    g["gap"] = (g["gap"] - g["planned"]) / g["gap"]
+    targets = sorted(g["target_fpr"].unique())
+    lines = ["| CLBF model format | " + " | ".join(f"{t:.1%}" for t in targets) + " |",
+             "|---" * (len(targets) + 1) + "|"]
+    for fmt in ["native", "compact", "quantized", "q32", "q16", "q8", "auto"]:
+        b = g[g["model_format"] == fmt].set_index("target_fpr")
+        if b.empty:
+            continue
+        cells = [f"{_cell(b.loc[t, 'kb'], b.loc[t, 'fpr'])}, d={b.loc[t, 'depth']:.0f}, {b.loc[t, 'gap']:+.1%} vs plan"
+                 for t in targets]
+        lines.append(f"| {fmt} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def round2_ablation_table(dataset: str) -> str:
+    """Ablation on the q8 CLBF (development data): KB and change vs the full CLBF."""
+    df = _clbf_rows(f"idea1_round2_{dataset}_dev", "val_holdout")
+    df = df[(df["lam"] == 1.0) & (df["model_format"] == "q8") & df["ablation"].notna()]
+    g = df.groupby(["ablation", "target_fpr"]).agg(kb=("memory_bytes", lambda x: x.mean() / 1000),
+                                                   depth=("depth", "mean")).reset_index()
+    full = g[g["ablation"] == "full CLBF (q8)"].set_index("target_fpr")["kb"]
+    targets = sorted(g["target_fpr"].unique())
+    lines = ["| Variant (q8 trees) | " + " | ".join(f"{t:.1%}" for t in targets) + " |",
+             "|---" * (len(targets) + 1) + "|"]
+    for label, _ in ABLATIONS:
+        b = g[g["ablation"] == label].set_index("target_fpr")
+        if b.empty:
+            continue
+        cells = [f"{b.loc[t, 'kb']:,.1f} ({b.loc[t, 'kb'] / full.loc[t] - 1:+.1%}), d={b.loc[t, 'depth']:.0f}"
+                 if t in b.index else "" for t in targets]
+        lines.append(f"| {label} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def round2_lambda_table(name: str, eval_set: str) -> str:
+    """lambda sweep at 0.1%: memory vs trees evaluated per negative query."""
+    df = _clbf_rows(name, eval_set)
+    df = df[np.isclose(df["target_fpr"].astype(float), 0.001) & df["params"].map(
+        lambda s: not (_ABLATION_KEYS & set(json.loads(s))))]
+    g = df.groupby(["model_format", "lam"]).agg(kb=("memory_bytes", lambda x: x.mean() / 1000),
+                                                trees=("trees_per_negative", "mean"), depth=("depth", "mean"),
+                                                reject_ns=("mean_reject_ns", "mean")).reset_index()
+    lines = ["| Format | lambda | KB | trees per negative | depth | mean reject (ns) |", "|---|---|---|---|---|---|"]
+    for _, r in g.sort_values(["model_format", "lam"]).iterrows():
+        lines.append(f"| {r['model_format']} | {r['lam']:g} | {r['kb']:,.1f} | {r['trees']:.2f} | {r['depth']:.0f} | "
+                     f"{r['reject_ns']:,.0f} |")
+    return "\n".join(lines)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("dataset", choices=["url", "words"])
     parser.add_argument("--final", action="store_true")
+    parser.add_argument("--round2", action="store_true", help="idea 1, round 2 (revised CLBF optimizer)")
     args = parser.parse_args()
     d = args.dataset
+    if args.round2:
+        dev = f"idea1_round2_{d}_dev"
+        print("## Round 2, development: CLBF by storage format\n\n" + round2_format_table(d, dev, "val_holdout"))
+        if (RESULTS / f"idea1_{d}_dev.csv").exists():
+            print("\n## Round 1 (reference objective), development, for comparison\n\n" + idea1_table(d))
+        print("\n## Round 2, development: ablation\n\n" + round2_ablation_table(d))
+        print("\n## Round 2, development: lambda sweep at 0.1%\n\n" + round2_lambda_table(dev, "val_holdout"))
+        final = f"final_clbf_v2_{d}"
+        if (RESULTS / f"{final}.csv").exists():
+            print("\n## Round 2, test: CLBF by storage format\n\n" + round2_format_table(d, final, "test"))
+            print("\n## Round 2, test: lambda sweep at 0.1%\n\n" + round2_lambda_table(final, "test"))
+            both = _load(f"final_{d}", final)
+            both = both[both["model"].str.startswith("gbdt") | (both["variant"] == "bloom")]
+            both.loc[both["experiment"] == final, "variant"] = "clbf_v2"
+            print("\n## Test frontier, GBDT only, with the revised CLBF\n\n"
+                  + frontier_table(both, "test", order=[*NAMES, "clbf_v2"]))
+        return
     if args.final:
         df = _load(f"final_{d}")
         print("## Test frontier: KB (measured FPR)\n\n" + frontier_table(df, "test", order=list(NAMES)))
         print("\n## Chosen models\n\n" + chosen_models_table(df, "test"))
+        gbdt = df[df["model"].str.startswith("gbdt") | (df["variant"] == "bloom")]
+        print("\n## Test frontier, GBDT models only (like for like with CLBF): KB (measured FPR)\n\n"
+              + frontier_table(gbdt, "test", order=list(NAMES)))
+        print("\n## Bits per key at each target (all models)\n\n" + bits_per_key_table(df, "test"))
         for t in (0.001, 0.01):
             print(f"\n## FPR under shift at target {t:.1%} (ratio to test)\n\n" + shift_table(df, t))
         return

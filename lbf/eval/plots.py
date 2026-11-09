@@ -391,11 +391,12 @@ def idea1_formats(dev_paths: list[Path], idea1_path: Path, dataset: str = "url")
     return _save(fig, f"idea1_{dataset}_formats.png")
 
 
-def final_frontier(path: Path, dataset: str = "url") -> Path:
+def final_frontier(path: Path, dataset: str = "url", gbdt_only: bool = False) -> Path:
     """Final benchmark: memory vs test FPR (left) and measured / target FPR under shift at 1% (right).
 
     Each variant's model size and format per target is the one with the least memory, which is
-    known at build time, so the selection never looks at test FPR.
+    known at build time, so the selection never looks at test FPR. `gbdt_only` restricts every
+    variant to GBDT models, the only family CLBF can use: the like-for-like comparison.
     """
     from lbf.eval.metrics import wilson_interval
 
@@ -403,6 +404,8 @@ def final_frontier(path: Path, dataset: str = "url") -> Path:
     df = pd.read_csv(path)
     df["lam"] = df["params"].map(lambda s: json.loads(s).get("lam", 1.0))
     df = df[df["lam"] == 1.0]
+    if gbdt_only:
+        df = df[df["model"].str.startswith("gbdt") | (df["variant"] == "bloom")]
     test = df[df["eval_set"] == "test"]
     chosen = _best_per_target(test, ["variant"])
     fig, (ax, ax2) = plt.subplots(1, 2, figsize=(12.5, 4.6), gridspec_kw={"width_ratios": [1.15, 1]})
@@ -445,10 +448,11 @@ def final_frontier(path: Path, dataset: str = "url") -> Path:
     ax2.set_ylabel(f"Measured FPR / target ({target:.0%} target, log)")
     ax2.set_title("Distribution shift: same filters, other negatives (95% Wilson intervals)", fontsize=10)
     ax2.legend(fontsize=8, loc="upper left")
-    fig.suptitle(f"{DATASET_LABEL[dataset]}: final benchmark", x=0.01, ha="left", fontsize=12,
-                 fontweight="semibold")
+    fig.suptitle(f"{DATASET_LABEL[dataset]}: final benchmark" + (", GBDT models only (like for like with CLBF)"
+                                                                   if gbdt_only else ""),
+                 x=0.01, ha="left", fontsize=12, fontweight="semibold")
     fig.tight_layout()
-    return _save(fig, f"final_{dataset}.png")
+    return _save(fig, f"final_{dataset}{'_gbdt' if gbdt_only else ''}.png")
 
 
 AUTHORS_URL_KEYS = 223_088  # keys in the authors' URL split (every non-benign URL; config.json "n")
@@ -513,6 +517,8 @@ def main() -> None:
         final = res / f"final_{dataset}.csv"
         if final.exists():
             made.append(final_frontier(final, dataset))
+            if not pd.read_csv(final, usecols=["model"])["model"].str.match("gbdt|none").all():
+                made.append(final_frontier(final, dataset, gbdt_only=True))  # like for like with CLBF
     authors = res / "authors_clbf.csv"
     if authors.exists() and (res / "lbf_url_dev.csv").exists():
         made.append(authors_comparison([res / "lbf_url_dev.csv", res / "clbf_url_dev.csv"], authors))
