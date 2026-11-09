@@ -5,6 +5,28 @@ what is yours to do next, with the numbers you need. The full results are in
 `docs/phase5_report.md`, on branch `person-b-phase5`, under review in
 [PR #1](https://github.com/ahmedelgazwy/Advanced_data_structures_Project/pull/1).
 
+## Deadline and schedule
+
+**Final deadline: November 30.** We aim to submit on **November 28**, leaving 2 days of buffer.
+
+| Dates | Ruben | Ahmed | Milestone |
+|---|---|---|---|
+| Nov 8–11 | Review and merge PR #1; design idea 3 (direction a, below) and its validation-only shift proxy | Round-2 server run (CLBF fix, ablation); write up idea 1 | **Nov 11:** PR #1 merged |
+| Nov 12–18 | Idea-3 development experiments; train neural models for words on the server (it runs while you work) and do their development run | Final-report skeleton (LaTeX); filters, reproduction, idea-1 and complexity sections | **Nov 18:** idea-3 and words-neural final configs frozen |
+| Nov 18–19 | Final test runs for idea 3 and words-neural (server, overnight) | Main-benchmark section, final figures | **Nov 19:** all experiments done |
+| Nov 20–24 | Models, idea-3 and robustness sections | Integrate the sections, check every number against the CSVs, merge branches into `main`, reproducibility README | **Nov 24:** full report draft |
+| Nov 25–27 | Slides for models and idea 3; proofread | Slides for filters and idea 1; proofread | **Nov 27:** slides done |
+| Nov 28 | Submit | Submit | **Nov 28:** submission (deadline Nov 30) |
+
+**What is in scope, given the time:**
+- **Must:** task 1 (PR review), task 2 (idea 3) and task 3 (neural models for words), plus the
+  write-up.
+- **Only if idea 3 is finished early:** task 4 (ONNX/NumPy timing).
+- **Dropped:** task 5 (INT4 neural storage).
+- **Idea 3: do direction a first** (training-side augmentation). It needs no new filter code
+  and targets the PhiUSIIL failure directly. Direction b (an online monitor) only if a is done
+  by about Nov 15.
+
 ## Where we are
 
 Phase 5 is done for both datasets, on the test split plus all shift sets, with 5 seeds and zero
@@ -107,7 +129,7 @@ per-query cost (2.3 ms for the GRU) dominates every neural filter's query time. 
 ONNX forward pass for the CNN and transformer would make the speed comparison fair. Add it
 as a model option and re-measure `mean_query_ns` / `mean_reject_ns`.
 
-### 5. Optional, joint with idea 1: lower-precision neural storage
+### 5. Dropped for time (kept for the report's future work): lower-precision neural storage
 
 Your compact format stores weights as INT8. At 0.1% the tiny transformer is 16.7 KB of a
 109 KB filter (15%), a far larger model share than the CLBF trees, where idea 1 found only
