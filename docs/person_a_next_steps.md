@@ -139,7 +139,25 @@ Your compact format stores weights as INT8. At 0.1% the tiny transformer is 16.7
 - Filters already freeze the stored copy, so lossy formats stay correct.
 - If you add the format, Ahmed can run the format sweep.
 
-### 6. Write-up
+### 6. Write-up: the report and slides drafts are ready for your sections
+
+Ahmed drafted the whole report and the slides on branch **`final-report`**:
+- `report/final.tex` (12 pages now; target 12–15);
+- `report/slides.tex` (15 slides, Beamer).
+
+They reuse your Milestone 1 setup and bibliography. Every place for your text is an orange
+box made by `\todoA{...}`; search for `todoA` and replace each box with your text. Your parts:
+- the abstract and conclusion sentences on idea 3;
+- **Models** in §3 (architectures, training, accuracy per byte);
+- **neural models on words** in §6;
+- **§9, idea 3**, in full;
+- the matching slides 7 and 14.
+
+**Compile:** `tectonic -X compile final.tex`, run inside `report/`. Tectonic is a single
+binary that downloads the LaTeX packages it needs (https://tectonic-typesetting.github.io).
+Or upload `report/` to Overleaf. Figures are read from `report/figures/`.
+
+The original task 6 list, for reference:
 
 - **Models section of the final report:** accuracy per byte, the native/compact/quantized
   sizes, training cost (your `training_metadata`), and the robustness results.
