@@ -309,28 +309,35 @@ def model_format_effect(paths: list[Path], target: float = 0.01, dataset: str = 
 
 
 def clbf_tradeoff(path: Path, target: float = 0.001, dataset: str = "url",
-                  formats: tuple[str, ...] = ("compact", "native")) -> Path:
+                  formats: tuple[str, ...] = ("compact", "native"), eval_set: str = "val_holdout",
+                  name: str | None = None) -> Path:
     """CLBF lambda sweep: memory vs expected trees evaluated per negative query (reject cost)."""
     import json
 
+    from lbf.eval.tables import _ABLATION_KEYS
+
     apply_style()
     df = pd.read_csv(path)
-    df = df[(df["eval_set"] == "val_holdout") & np.isclose(df["target_fpr"].astype(float), target)].copy()
+    df = df[(df["eval_set"] == eval_set) & np.isclose(df["target_fpr"].astype(float), target)].copy()
+    df = df[df["params"].map(lambda s: not (_ABLATION_KEYS & set(json.loads(s))))]  # ablation runs are separate
     df["lam"] = df["params"].map(lambda s: json.loads(s).get("lam", 1.0))
     df["trees"] = df["details"].map(lambda s: json.loads(s).get("expected_trees", np.nan))
     fig, ax = plt.subplots(figsize=(6.6, 4.0))
-    for fmt in formats:
-        i = list(FORMAT_STYLE).index(fmt)
+    for i, fmt in enumerate(formats):  # labels above the first series' points, below the second's
         part = df[df["model_format"] == fmt].groupby("lam").agg(kb=("memory_bytes", lambda x: x.mean() / 1000),
                                                                 trees=("trees", "mean")).reset_index()
         part = part.sort_values("trees")
-        color, marker, name = FORMAT_STYLE[fmt]
-        ax.plot(part["trees"], part["kb"], color=color, label=f"CLBF, {name}", **{**_marker(color), "marker": marker})
+        color, marker, fmt_label = FORMAT_STYLE[fmt]
+        single = len(part) == 1  # one λ only: name it in the legend instead of labelling the point
+        label = f"CLBF, {fmt_label}" + (f" (λ = {part['lam'].iloc[0]:g})" if single else "")
+        ax.plot(part["trees"], part["kb"], color=color, label=label, **{**_marker(color), "marker": marker})
+        if single:
+            continue
         # λ values that give the same plan share one label
         part["key"] = list(zip(part["trees"].round(3), part["kb"].round(1)))
         for (x, y), grp in part.groupby("key", sort=False):
             label = "λ=" + ", ".join(f"{v:g}" for v in sorted(grp["lam"]))
-            ax.annotate(label, (x, y), textcoords="offset points", xytext=(6, 6 if i % 2 else -12),
+            ax.annotate(label, (x, y), textcoords="offset points", xytext=(6, -12 if i % 2 else 6),
                         fontsize=7.5, color=INK_2)
     ax.set_xscale("symlog", linthresh=0.1)
     ax.set_xlim(-0.01, max(20, 1.5 * df["trees"].max()))
@@ -338,14 +345,66 @@ def clbf_tradeoff(path: Path, target: float = 0.001, dataset: str = "url",
     ax.set_xlabel("Expected trees evaluated per negative query (reject cost, symlog scale)")
     ax.set_ylabel(f"Total memory at {target:.1%} target FPR (KB)")
     ax.yaxis.set_major_formatter(matplotlib.ticker.StrMethodFormatter("{x:,.0f}"))
-    ax.set_ylim(bottom=0)
-    ax.legend(fontsize=8)
+    kb_max = df.groupby(["model_format", "lam"])["memory_bytes"].mean().max() / 1000
+    ax.set_ylim(0, kb_max * 1.15)  # headroom so the top point's label clears the frame
+    ax.legend(fontsize=8, loc="lower left")
     ax.set_title(f"{DATASET_LABEL[dataset]} CLBF: trading memory for faster rejection (λ sweep, 280-tree GBDT)")
     fig.tight_layout()
-    name = "phase4_clbf_lambda.png" if dataset == "url" else f"clbf_lambda_{dataset}.png"
-    if tuple(formats) != ("compact", "native"):  # e.g. the idea-1 sweep must not overwrite the Phase 4 figure
-        name = f"clbf_lambda_{dataset}_{'_'.join(formats)}.png"
+    if name is None:
+        name = "phase4_clbf_lambda.png" if dataset == "url" else f"clbf_lambda_{dataset}.png"
+        if tuple(formats) != ("compact", "native"):  # e.g. the idea-1 sweep must not overwrite the Phase 4 figure
+            name = f"clbf_lambda_{dataset}_{'_'.join(formats)}.png"
     return _save(fig, name)
+
+
+ABLATION_ORDER = ["one final region", "forced depth 280 (whole model)", "forced depth 1", "no branch exits",
+                  "no trunk filters", "reference objective (no fixed costs)"]
+
+
+def round2_ablation(paths: dict[str, Path], targets: tuple[float, ...] = (0.001, 0.01, 0.05)) -> Path:
+    """Idea 1, round 2: extra memory of each CLBF ablation vs the full CLBF (q8 trees, development data)."""
+    import json
+
+    from lbf.eval.tables import _ablation_label
+
+    apply_style()
+    fig, axes = plt.subplots(1, len(paths), figsize=(6.2 * len(paths), 4.0), sharey=True, squeeze=False)
+    for ax, (dataset, path) in zip(axes[0], paths.items()):
+        df = pd.read_csv(path)
+        params = df["params"].map(json.loads)
+        df = df[(df["model_format"] == "q8") & (params.map(lambda p: p.get("lam", 1.0)) == 1.0)].copy()
+        df["ablation"] = params.map(_ablation_label)
+        kb = df.groupby(["ablation", "target_fpr"])["memory_bytes"].mean().unstack()
+        extra = (kb.div(kb.loc["full CLBF (q8)"], axis=1) - 1) * 100
+        rows = [r for r in ABLATION_ORDER if r in extra.index]
+        y = np.arange(len(rows))
+        height = 0.8 / len(targets)
+        flat = extra.loc[rows, list(targets)].abs().max(axis=1) < 0.05  # no effect at any target
+        for i, t in enumerate(targets):
+            vals = extra.loc[rows, t].to_numpy()
+            ys = y + (i - (len(targets) - 1) / 2) * height
+            ax.barh(ys, vals, height=height - 0.03, color=SERIES[i], label=f"{t:.1%} target")
+            for yy, v, none in zip(ys, vals, flat):
+                if not none:
+                    ax.annotate(f"{v:+.1f}%", (max(v, 0), yy), xytext=(3, 0), textcoords="offset points",
+                                va="center", fontsize=7, color=INK_2)
+        for yy, none in zip(y, flat):
+            if none:
+                ax.annotate("no change at any target", (0, yy), xytext=(5, 0), textcoords="offset points",
+                            va="center", fontsize=7.5, color=INK_2)
+        ax.axvline(0, color=INK_2, linewidth=1)
+        ax.set_yticks(y, rows, fontsize=8.5)
+        ax.set_xlim(-2, max(15.0, float(np.nanmax(extra.loc[rows, list(targets)].to_numpy())) * 1.18))
+        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _p: f"{v:g}%"))
+        ax.set_xlabel("Extra total memory vs the full CLBF")
+        ax.set_title(DATASET_LABEL[dataset], fontsize=10)
+        ax.grid(axis="y", visible=False)
+    axes[0][0].invert_yaxis()  # once: the panels share their y axis
+    axes[0][0].legend(fontsize=8, loc="lower right")
+    fig.suptitle("Which CLBF components save memory? Ablation with q8 trees (validation, 3 seeds, λ = 1)",
+                 x=0.01, ha="left", fontsize=12, fontweight="semibold")
+    fig.tight_layout()
+    return _save(fig, "round2_clbf_ablation.png")
 
 
 def _best_per_target(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
@@ -514,11 +573,18 @@ def main() -> None:
         if idea1.exists():
             made.append(idea1_formats(learned, idea1, dataset))
             made.append(clbf_tradeoff(idea1, dataset=dataset, formats=("q8", "auto")))
+        v2 = res / f"final_clbf_v2_{dataset}.csv"
+        if v2.exists():
+            made.append(clbf_tradeoff(v2, dataset=dataset, formats=("auto", "compact"), eval_set="test",
+                                      name=f"round2_clbf_lambda_{dataset}.png"))
         final = res / f"final_{dataset}.csv"
         if final.exists():
             made.append(final_frontier(final, dataset))
             if not pd.read_csv(final, usecols=["model"])["model"].str.match("gbdt|none").all():
                 made.append(final_frontier(final, dataset, gbdt_only=True))  # like for like with CLBF
+    ablations = {d: res / f"idea1_round2_{d}_dev.csv" for d in DATASET_LABEL}
+    if all(p.exists() for p in ablations.values()):
+        made.append(round2_ablation(ablations))
     authors = res / "authors_clbf.csv"
     if authors.exists() and (res / "lbf_url_dev.csv").exists():
         made.append(authors_comparison([res / "lbf_url_dev.csv", res / "clbf_url_dev.csv"], authors))
