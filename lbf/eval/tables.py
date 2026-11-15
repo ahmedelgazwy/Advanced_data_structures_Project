@@ -255,7 +255,7 @@ def main() -> None:
             both = both[both["model"].str.startswith("gbdt") | (both["variant"] == "bloom")]
             both.loc[both["experiment"] == final, "variant"] = "clbf_v2"
             print("\n## Test frontier, GBDT only, with the revised CLBF\n\n"
-                  + frontier_table(both, "test", order=[*NAMES, "clbf_v2"]))
+                  + frontier_table(both, "test", order=list(NAMES)))
         return
     if args.final:
         df = _load(f"final_{d}")
