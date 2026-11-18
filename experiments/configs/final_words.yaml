@@ -1,0 +1,51 @@
+# Phase 5 FINAL benchmark on the words dataset: the test split and every shift set, opened once
+# inside the logged test-set guard. Thresholds and partitions are tuned on the full validation
+# split; models are fitted on keys + training negatives.
+# Every model size and storage format is built. Per target, each variant's configuration is
+# chosen afterwards by memory only (known at build time), never by test FPR.
+# The words features are fractional, so Ruben's `quantized` format does not apply (q16/q8 keep
+# float32 thresholds). Neural models for words are Person A's next step.
+# Frozen 2026-11-07, before any final run.
+name: final_words
+dataset: words
+eval: {split: test, shifted: all}
+grid:
+  fpr: [0.001, 0.005, 0.01, 0.02, 0.05]
+seeds: [0, 1, 2, 3, 4]
+timing: {n_queries: 300, repeats: 1, seeds: [0]}
+models:
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 2}, format: native}
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 2}, format: compact}
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 13}, format: native}
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 13}, format: compact}
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 56}, format: native}
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 56}, format: compact}
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: native}
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: compact}
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 2}, format: q16}
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 2}, format: q8}
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 13}, format: q16}
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 13}, format: q8}
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 56}, format: q16}
+  - {family: gbdt_chars, seed: 0, params: {n_estimators: 56}, format: q8}
+runs:
+  - {variant: bloom}
+  - {variant: lbf}
+  - {variant: sandwiched}
+  - {variant: plbf, params: {segments: 1000, regions: 5}}
+  - {variant: adabf}
+  - {variant: clbf, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]},
+     models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: compact}]}
+  - {variant: clbf, grid: {fpr: [0.001], lam: [0.0, 0.5, 0.9, 0.99, 0.999]},
+     models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: compact}]}
+  - {variant: clbf, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]},
+     models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: native}]}
+  - {variant: clbf, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]},
+     models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q16}]}
+  - {variant: clbf, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]},
+     models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q8}]}
+  - {variant: clbf, params: {max_depth: 60}, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]},
+     models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: auto}]}
+  - {variant: clbf, params: {max_depth: 60}, grid: {fpr: [0.001], lam: [0.0, 0.5, 0.9, 0.99, 0.999]},
+     models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: auto}]}
+output: results/final_words.csv

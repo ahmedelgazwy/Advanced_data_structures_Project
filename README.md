@@ -36,8 +36,8 @@ time, and robustness when the query distribution shifts.
 | 2 | Data pipeline | ✅ Done: URL dataset + 3 shift sets, words dataset + 1 shift set, guarded test split |
 | 3 | Classifiers (GBDT, char CNN/GRU, tiny transformer, compression) | Person A implemented; train/validation CPU pilot, native/compact sizes and pruning diagnostics available |
 | 4 | LBF variants (basic, sandwiched, Ada-BF, PLBF, CLBF) | Person B implemented: all five variants with zero-false-negative property tests; PLBF matches the authors' Fast PLBF exactly; CLBF ported from the authors' C++ (see [docs/filters.md](docs/filters.md)) |
-| 5 | Reproduction + main benchmark grid | Planned |
-| 6 | Novel contributions (compression-aware optimization, shift robustness) | Planned |
+| 5 | Reproduction + main benchmark grid | ✅ Done: authors' CLBF C++ reproduced (ours 1–12% fewer bits/key); final test benchmark on URLs and words, 5 seeds, all shift sets (see [docs/phase5_report.md](docs/phase5_report.md)) |
+| 6 | Novel contributions (compression-aware optimization, shift robustness) | In progress: idea 1 (per-stage tree formats in CLBF) implemented and benchmarked, 2–8% below compact; shift baselines measured for idea 3 |
 | 7 | Analysis and write-up | Planned |
 
 Detailed results and next steps: **[docs/phase0-2_report.md](docs/phase0-2_report.md)**.
@@ -73,6 +73,20 @@ in its native format instead of the compact one can erase the gain entirely. Det
 [docs/phase4_report.md](docs/phase4_report.md).
 
 ![Learned filters vs the classic Bloom filter](report/figures/phase4_url_frontier.png)
+
+**Final benchmark (Phase 5, test split, 5 seeds, zero false negatives).**
+- **Malicious URLs:** learned filters use 71–84% less memory than the classic filter at equal
+  FPR. PLBF and Ada-BF with a small neural model are smallest: 109 KB at 0.1% and 56 KB at 1%
+  (2.13 bits/key), against 380 KB and 254 KB for the Bloom filter. With GBDT models, CLBF,
+  PLBF and Ada-BF are within about 3% of one another (CLBF 84.5 KB at 1%).
+- **Robustness:** on 2024 legitimate URLs written `https://www.…` (PhiUSIIL), every learned
+  filter accepts every query, while the Bloom filter stays on target.
+- **Idea 1:** letting CLBF choose its tree format saves 2–8% against compact storage.
+- **English words:** learned filters save only 11–26%, because the model is weak.
+
+Details: [docs/phase5_report.md](docs/phase5_report.md).
+
+![Final URL benchmark](report/figures/final_url.png)
 
 **Data.**
 - 211,577 unique malicious URLs (keys) and 427,381 benign URLs, split 60/20/20 after holding

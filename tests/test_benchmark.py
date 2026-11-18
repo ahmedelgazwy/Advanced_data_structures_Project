@@ -124,3 +124,17 @@ def test_cascaded_filter_runs_in_the_benchmark(tiny_dataset, tmp_path, monkeypat
         details = json.loads(row['details'])
         assert row['model_bytes'] == details['model_bytes']
         assert row['model_bytes'] <= details['candidate_model_bytes']
+
+
+def test_compression_aware_cascade_runs_in_the_benchmark(tiny_dataset, tmp_path, monkeypatch):
+    pytest.importorskip("lightgbm")
+    monkeypatch.setenv("LBF_ACCESS_LOG", str(tmp_path / "access.log"))
+    gbdt = {"family": "gbdt", "params": {"n_estimators": 8, "num_leaves": 7}}
+    cfg = _cfg(tmp_path, dataset=tiny_dataset, variant="clbf", seeds=[0], grid={"fpr": [0.02]},
+               models=[{**gbdt, "format": "auto"}], timing={"n_queries": 50, "repeats": 1})
+    df = run_config(cfg)
+    assert len(df) == 1 and (df["false_negatives"] == 0).all() and (df["model_format"] == "auto").all()
+    assert df["details"].str.contains('"format_report"').all()
+    assert (df["memory_bytes"] >= df["model_bytes"]).all()
+    with pytest.raises(ValueError, match="only for clbf"):
+        run_config({**cfg, "variant": "lbf", "grid": {"fpr": [0.02]}}, overwrite=True)

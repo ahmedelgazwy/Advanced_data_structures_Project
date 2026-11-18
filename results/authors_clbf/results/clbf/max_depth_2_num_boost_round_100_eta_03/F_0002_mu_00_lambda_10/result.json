@@ -1,0 +1,19 @@
+{
+  "bf_model_folder_path": "models/url/clbf/max_depth_2_num_boost_round_100_eta_03/F_0002_mu_00_lambda_10",
+  "pos_query_ratio": 0,
+  "query_num": 10000,
+  "fpr": 0.0014,
+  "fnr": 0,
+  "query_pos_num": 0,
+  "query_neg_num": 10000,
+  "false_positives": 14,
+  "false_negatives": 0,
+  "test_time_ms": 1.9551,
+  "test_time_list_ms": [1.8949999809265136719, 1.9270000457763671875, 2.1979999542236328125, 1.881999969482421875, 2.1080000400543212891, 1.8689999580383300781, 1.9420000314712524414, 1.8960000276565551758, 1.9210000038146972656, 1.9129999876022338867],
+  "bf_t_last_cnt": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  "bf_b_last_cnt": [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4],
+  "bf_f_last_cnt": [4839, 2429, 2578, 4, 99, 12, 0, 33],
+  "bf_t_last_cnt_false_positive": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  "bf_b_last_cnt_false_positive": [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2],
+  "bf_f_last_cnt_false_positive": [1, 4, 2, 1, 0, 0, 0, 2]
+}

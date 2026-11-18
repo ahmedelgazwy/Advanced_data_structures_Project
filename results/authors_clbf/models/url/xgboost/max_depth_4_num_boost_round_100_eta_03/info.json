@@ -1,0 +1,8 @@
+{
+  "model_type": "xgboost",
+  "max_depth": 4,
+  "num_boost_round": 100,
+  "eta": 0.3,
+  "model_size_kb": 160.138,
+  "model_train_time_ms": 23291
+}

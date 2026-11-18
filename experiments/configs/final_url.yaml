@@ -1,0 +1,65 @@
+# Phase 5 FINAL benchmark on the url dataset: the test split and every shift set, opened once
+# inside the logged test-set guard. Thresholds and partitions are tuned on the full validation
+# split; models are fitted on keys + training negatives (neural: Ruben's full-data specs).
+# Every model size and storage format is built. Per target, each variant's configuration is
+# chosen afterwards by memory only (known at build time), never by test FPR.
+# Frozen 2026-11-07, before any final run.
+name: final_url
+dataset: url
+eval: {split: test, shifted: all}
+grid:
+  fpr: [0.001, 0.005, 0.01, 0.02, 0.05]
+seeds: [0, 1, 2, 3, 4]
+timing: {n_queries: 300, repeats: 1, seeds: [0]}
+models:
+  # GBDT sizes, native vs compact (the agreed format experiment)
+  - {family: gbdt, seed: 0, params: {n_estimators: 2}, format: native}
+  - {family: gbdt, seed: 0, params: {n_estimators: 2}, format: compact}
+  - {family: gbdt, seed: 0, params: {n_estimators: 13}, format: native}
+  - {family: gbdt, seed: 0, params: {n_estimators: 13}, format: compact}
+  - {family: gbdt, seed: 0, params: {n_estimators: 56}, format: native}
+  - {family: gbdt, seed: 0, params: {n_estimators: 56}, format: compact}
+  - {family: gbdt, seed: 0, params: {n_estimators: 280}, format: native}
+  - {family: gbdt, seed: 0, params: {n_estimators: 280}, format: compact}
+  # quantized storage: Ruben's `quantized`, idea-1 q16 (same scores, fewer bytes) and q8
+  - {family: gbdt, seed: 0, params: {n_estimators: 2}, format: quantized}
+  - {family: gbdt, seed: 0, params: {n_estimators: 2}, format: q16}
+  - {family: gbdt, seed: 0, params: {n_estimators: 2}, format: q8}
+  - {family: gbdt, seed: 0, params: {n_estimators: 13}, format: quantized}
+  - {family: gbdt, seed: 0, params: {n_estimators: 13}, format: q16}
+  - {family: gbdt, seed: 0, params: {n_estimators: 13}, format: q8}
+  - {family: gbdt, seed: 0, params: {n_estimators: 56}, format: quantized}
+  - {family: gbdt, seed: 0, params: {n_estimators: 56}, format: q16}
+  - {family: gbdt, seed: 0, params: {n_estimators: 56}, format: q8}
+  # neural character models (same specs as neural_url_dev.yaml, so cached fits are shared)
+  - {family: char_cnn, seed: 0, params: {embedding_dim: 16, channels: [8], epochs: 5, batch_size: 256, verbose: true}, format: native}
+  - {family: char_cnn, seed: 0, params: {embedding_dim: 16, channels: [8], epochs: 5, batch_size: 256, verbose: true}, format: compact}
+  - {family: char_gru, seed: 0, params: {embedding_dim: 16, hidden_dim: 8, epochs: 5, batch_size: 256, verbose: true}, format: native}
+  - {family: char_gru, seed: 0, params: {embedding_dim: 16, hidden_dim: 8, epochs: 5, batch_size: 256, verbose: true}, format: compact}
+  - {family: tiny_transformer, seed: 0, params: {embedding_dim: 32, heads: 2, layers: 1, feedforward_dim: 32, epochs: 5, batch_size: 256, verbose: true}, format: native}
+  - {family: tiny_transformer, seed: 0, params: {embedding_dim: 32, heads: 2, layers: 1, feedforward_dim: 32, epochs: 5, batch_size: 256, verbose: true}, format: compact}
+runs:
+  - {variant: bloom}
+  - {variant: lbf}
+  - {variant: sandwiched}
+  - {variant: plbf, params: {segments: 1000, regions: 5}}
+  - {variant: adabf}
+  # CLBF needs a staged model: the 280-tree GBDT, one storage format per run (bounds memory)
+  - {variant: clbf, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]},
+     models: [{family: gbdt, seed: 0, params: {n_estimators: 280}, format: compact}]}
+  - {variant: clbf, grid: {fpr: [0.001], lam: [0.0, 0.5, 0.9, 0.99, 0.999]},
+     models: [{family: gbdt, seed: 0, params: {n_estimators: 280}, format: compact}]}
+  - {variant: clbf, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]},
+     models: [{family: gbdt, seed: 0, params: {n_estimators: 280}, format: native}]}
+  - {variant: clbf, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]},
+     models: [{family: gbdt, seed: 0, params: {n_estimators: 280}, format: quantized}]}
+  - {variant: clbf, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]},
+     models: [{family: gbdt, seed: 0, params: {n_estimators: 280}, format: q16}]}
+  - {variant: clbf, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]},
+     models: [{family: gbdt, seed: 0, params: {n_estimators: 280}, format: q8}]}
+  # idea 1: per-tree formats chosen inside the cascade optimisation
+  - {variant: clbf, params: {max_depth: 60}, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]},
+     models: [{family: gbdt, seed: 0, params: {n_estimators: 280}, format: auto}]}
+  - {variant: clbf, params: {max_depth: 60}, grid: {fpr: [0.001], lam: [0.0, 0.5, 0.9, 0.99, 0.999]},
+     models: [{family: gbdt, seed: 0, params: {n_estimators: 280}, format: auto}]}
+output: results/final_url.csv

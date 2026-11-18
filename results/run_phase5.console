@@ -1,0 +1,27 @@
+2026-11-07 22:14:11 start (parallel=1)
+2026-11-07 22:46:59 clbf_words_dev exit=0
+2026-11-07 23:08:48 idea1_url_dev exit=0
+2026-11-08 00:10:01 idea1_words_dev exit=0
+2026-11-08 02:36:43 final_url exit=0
+2026-11-08 03:30:22 final_words exit=0
+2026-11-08 03:30:22 done
+WARNING adabf {'fpr': 0.05} seed=0: built 47,423 B vs planned 43,689 B
+WARNING adabf {'fpr': 0.05} seed=1: built 47,423 B vs planned 43,689 B
+WARNING adabf {'fpr': 0.05} seed=2: built 47,423 B vs planned 43,689 B
+WARNING adabf {'fpr': 0.05} seed=0: built 47,499 B vs planned 43,689 B
+WARNING adabf {'fpr': 0.05} seed=1: built 47,499 B vs planned 43,689 B
+WARNING adabf {'fpr': 0.05} seed=2: built 47,499 B vs planned 43,689 B
+WARNING adabf {'fpr': 0.001} seed=0: built 156,381 B vs planned 140,735 B
+WARNING adabf {'fpr': 0.001} seed=1: built 156,381 B vs planned 140,735 B
+WARNING adabf {'fpr': 0.001} seed=2: built 156,381 B vs planned 140,735 B
+WARNING adabf {'fpr': 0.005} seed=0: built 110,723 B vs planned 95,104 B
+WARNING adabf {'fpr': 0.005} seed=1: built 110,723 B vs planned 95,104 B
+WARNING adabf {'fpr': 0.005} seed=2: built 110,723 B vs planned 95,104 B
+WARNING adabf {'fpr': 0.01} seed=0: built 92,279 B vs planned 76,669 B
+WARNING adabf {'fpr': 0.01} seed=1: built 92,279 B vs planned 76,669 B
+WARNING adabf {'fpr': 0.01} seed=2: built 92,279 B vs planned 76,669 B
+WARNING adabf {'fpr': 0.02} seed=0: built 75,946 B vs planned 60,336 B
+WARNING adabf {'fpr': 0.02} seed=1: built 75,946 B vs planned 60,336 B
+WARNING adabf {'fpr': 0.02} seed=2: built 75,946 B vs planned 60,336 B
+WARNING adabf {'fpr': 0.05} seed=0: built 55,522 B vs planned 39,920 B
+WARNING adabf {'fpr': 0.05} seed=1: built 55,522 B vs planned 39,920 B

@@ -203,11 +203,15 @@ def test_separate_thresholds_keeps_every_partition():
 
     rng = np.random.default_rng(0)
     scores = np.round(rng.random(2000), 2)  # heavy ties, like coarse features
-    for t in np.r_[np.unique(scores)[:-1], 0.333]:
+    u = np.unique(scores)
+    # every score, including the extremes (no gap on one side), and points outside the range
+    for t in np.r_[u, 0.333, u[0] - 1e-9, u[-1] + 1e-9, -5.0, 5.0]:
         left = separate_thresholds([t], scores, "left")[0]
-        assert np.array_equal(scores <= t, scores <= left) and not np.any(scores == left)
+        assert np.array_equal(scores <= t, scores <= left)
         right = separate_thresholds([t], scores, "right")[0]
         assert np.array_equal(scores >= t, scores >= right)
+        for moved in (left, right):  # no score is left within the duplication margin
+            assert np.abs(scores - moved).min() > 1e-6
 
 
 def test_tied_scores_are_not_duplicated_into_the_backup():

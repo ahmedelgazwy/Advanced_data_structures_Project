@@ -120,13 +120,68 @@ Variant-specific keys:
   - `prefix_sizes(fmt)`: the real serialized bytes of every prefix, so CLBF counts exactly the
     trees it keeps.
 
+## Idea 1: compression-aware CLBF (`model_format: auto`)
+
+A CLBF pays for every tree it keeps, so the bytes per tree are part of the optimisation, not
+a fixed overhead. Idea 1 makes the storage format of each tree a decision variable.
+
+**Quantized tree formats** (`lbf/models/gbdt_quantized.py`), usable by every learned filter
+(`format: q32 | q16 | q8`). Each split stores feature, flags, threshold and two child indices
+(int8, or int16 in trees over 127 splits); each tree stores its split count as uint16.
+
+| Format | Threshold | Leaves | URL, 56 trees | Words, 56 trees | Max raw-score change (URL / words) |
+|---|---|---|---|---|---|
+| native (LightGBM text) | text | text | 199,979 B | 203,692 B | 0 |
+| compact (Ruben, Phase 3) | float64 | float64 | 44,585 B | 44,585 B | 0 |
+| `quantized` (Ruben, Oct 27) | floored integer, per tree | float16 | 15,801 B | not allowed | 9e-4 |
+| q32 | integer (URL) / float32 (words) | float32 | 15,467 B | 20,507 B | 1e-7 / 6e-8 |
+| q16 | integer (URL) / float32 (words) | float16 | 11,995 B | 17,035 B | 9e-4 / 5e-4 |
+| q8 | integer (URL) / float32 (words) | int8 + one float32 scale per tree | 10,483 B | 15,523 B | 4e-2 / 1e-2 |
+
+- **Thresholds are lossless.**
+  - When every feature is a whole number (`GBDTModel.INTEGRAL_FEATURES`, the 20 URL counts),
+    thresholds are stored as floor(t) in 1, 2 or 4 unsigned bytes: for an integer v,
+    v ≤ t ⇔ v ≤ floor(t). This is Ruben's `quantized` idea; q16 therefore gives exactly the
+    same scores as `quantized`, in 24% fewer bytes (tighter child and tree headers).
+  - Otherwise (the words model's frequencies and ratios) thresholds are rounded **down** to
+    float32: for float32 v, v ≤ t ⇔ v ≤ t32 when t32 is the largest float32 not above t.
+    `quantized` would floor these and change split decisions, so `CharGBDTModel` refuses it.
+  - Either way no split decision changes; only the leaves lose precision
+    (`test_q32_keeps_every_split_decision`, `test_url_formats_use_exact_integer_thresholds`).
+- **Exact prefix sizes.** Field widths depend on the trees encoded, and a CLBF stores a
+  truncated model, so `prefix_sizes` computes every prefix with that prefix's own widths
+  (`test_every_prefix_size_is_exact`).
+- **Zero false negatives still hold.** Filters freeze the model in its stored format and score
+  only with that copy (rule 1 above). Quantization changes the scores, and the filter is built
+  on the changed scores.
+- **Mixed format (`LBQM`).** Each tree carries a 1-byte format code, so tree i can use q32 and
+  tree j q8.
+
+**The `auto` mode** (`CascadedLBF._build_auto`) compares:
+1. a CLBF planned on each single format (exact per-tree scores and per-tree bytes);
+2. the best `mixed_candidates` (default 2) per-stage format plans from
+   `optimize_cascade_formats`. This DP extends the CLBF stage DP with a format choice per
+   stage, using each format's own per-tree statistics. Each mixed plan is then re-planned
+   exactly on the real mixed model (`evaluate_structure`), because a mixed model's scores
+   differ slightly from every uniform model's;
+3. the plain Bloom filter.
+
+It keeps the plan with the lowest objective (memory, or memory + λ·reject time). `max_depth`
+(default 100) caps the trees considered. `describe()` reports `tree_formats` and every
+candidate's objective (`format_report`).
+
 ## Running the benchmarks
 
 ```bash
 python -m lbf.eval.benchmark experiments/configs/lbf_url_dev.yaml --overwrite    # bloom, lbf, sandwiched, plbf, adabf
 python -m lbf.eval.benchmark experiments/configs/clbf_url_dev.yaml --overwrite   # clbf: FPR sweep + lambda sweep
+python -m lbf.eval.benchmark experiments/configs/idea1_url_dev.yaml --overwrite  # idea 1: q32/q16/q8 and auto
+python -m lbf.eval.benchmark experiments/configs/final_url.yaml --overwrite      # final: test split + shift sets
 python -m lbf.eval.plots
+python -m lbf.eval.tables url [--final]                                          # markdown tables
 ```
+
+Replace `url` with `words` for the second dataset.
 
 - **How the dev configs split the data.** They tune on a fixed half of the validation
   negatives and measure FPR on the other half (`eval_set = val_holdout`). The test split stays
