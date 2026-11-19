@@ -26,8 +26,15 @@ Search, as in the reference:
 5. The best candidate is compared with the PLBF special case (no trunks or
    branches, final regions at stage d) and with a plain Bloom filter (d = 0).
 
-All filter sizes here use the Bloom formula n * ln(1/f) / ln^2 2; the filter
-built from the plan reports real bytes.
+All filter sizes here use the Bloom formula n * ln(1/f) / ln^2 2. On top of that,
+`FixedCosts` (idea 1, round 2) charges the bytes every stored filter and threshold
+costs regardless of its size. The reference ignores them, which made deep cascades
+(many cheap trees, each with a trunk and a branch filter) come out several percent
+over plan. With the CLBF's own costs passed in, the plan matches the built filter.
+
+Ablation switches (all on by default, as in the reference): `branches` (exit
+filters), `trunks` (early-reject filters), `fixed_depth` (force d instead of
+choosing it) and `allow_bloom` (the plain Bloom-filter fallback).
 """
 
 from __future__ import annotations
@@ -39,6 +46,32 @@ import numpy as np
 LN2_SQ = np.log(2.0) ** 2
 ALPHAS = (0.1, 0.01, 0.001, 0.0001, 0.0, -1.0)  # -1: never branch
 PSEUDO = 1e-3
+
+
+@dataclass(frozen=True)
+class FixedCosts:
+    """Bytes a cascade pays per stored filter and threshold, beyond the filters' bit arrays.
+
+    filter: framing of a filter that stores bits; trivial: an accept-all (FPR 1) or empty
+    filter; threshold: one branch or final-region threshold. All zero reproduces the reference.
+    """
+
+    filter: float = 0.0
+    trivial: float = 0.0
+    threshold: float = 0.0
+
+    def filters(self, n_keys, fpr) -> np.ndarray:
+        """Fixed bits of filters holding n_keys keys at FPR fpr (trivial when f >= 1 or no keys)."""
+        trivial = (np.asarray(fpr) >= 1) | (np.asarray(n_keys) <= 0)
+        return 8.0 * np.where(trivial, self.trivial, self.filter)
+
+    def plan_bits(self, n, trunk_fpr, trunk_g, branch_fpr, branch_g, final_fpr, final_g) -> float:
+        """Exact fixed bits of a finished plan."""
+        d, k = len(trunk_fpr), len(final_fpr)
+        return float(self.filters(n * np.asarray(trunk_g), trunk_fpr).sum()
+                     + self.filters(n * np.asarray(branch_g), branch_fpr).sum()
+                     + self.filters(n * np.asarray(final_g), final_fpr).sum()
+                     + 8.0 * self.threshold * (max(d - 1, 0) + max(k - 1, 0)))
 
 
 def bf_bits(n, f):
@@ -212,6 +245,11 @@ def optimize_cascade(
     segments: int = 100,
     levels: int = 20,
     p_base: float = 0.5,
+    fixed: FixedCosts = FixedCosts(),
+    branches: bool = True,
+    trunks: bool = True,
+    fixed_depth: int | None = None,
+    allow_bloom: bool = True,
 ) -> CascadePlan:
     """Optimal cascade for staged scores pos_stats (keys) and neg_stats (tuning negatives)."""
     if not 0 < target_fpr < 1:
@@ -219,33 +257,46 @@ def optimize_cascade(
     if not 0 <= lam <= 1 or not 0 <= mu <= 1:
         raise ValueError("lambda and mu must be in [0, 1]")
     n = len(pos_stats)
+    if fixed_depth is not None:
+        if not 1 <= fixed_depth <= pos_stats.shape[1]:
+            raise ValueError("fixed_depth must be in [1, number of trees]")
+        pos_stats, neg_stats = pos_stats[:, :fixed_depth], neg_stats[:, :fixed_depth]
     depth = pos_stats.shape[1]
     k, F = regions, target_fpr
     tree_bits = np.asarray(tree_bits, dtype=np.float64)[:depth]
     m_bf = float(bf_bits(n, F))
     pw = p_base ** np.arange(levels)
+    filter_bits, threshold_bits = 8.0 * fixed.filter, 8.0 * fixed.threshold
+    # the k final filters and k-1 region thresholds of whichever stage ends the cascade
+    final_fixed = k * filter_bits + (k - 1) * threshold_bits
 
     def cost(mem_bits, time):
         return lam * mem_bits / m_bf + (1 - lam) * time / bf_time
 
     best: CascadePlan | None = None
     for alpha, th_b in branch_candidates(neg_stats):
+        if alpha >= 0 and not branches:
+            continue
         st = stage_statistics(pos_stats, neg_stats, th_b, k, segments)
         final_bits = np.array([[bf_bits(n * st.final_g[i], tilde_f(st.final_g[i], st.final_h[i] * pw[J], F)).sum()
-                                for J in range(levels)] for i in range(depth)])
+                                for J in range(levels)] for i in range(depth)]) + final_fixed
         dp = np.full((depth + 1, levels), np.inf)
         pre = np.zeros((depth, levels, 2), dtype=np.int64)
         for i in range(depth - 1, -1, -1):
             for j in range(levels):
-                js = np.arange(levels - j)  # trunk exponent j_ at this stage
-                trunk = bf_bits(n * st.raw_g[i], pw[js]) + tree_bits[i]
+                js = np.arange(levels - j if trunks else 1)  # trunk exponent j_ at this stage
+                trunk = (bf_bits(n * st.raw_g[i], pw[js]) + tree_bits[i]
+                         + fixed.filters(n * st.raw_g[i], pw[js]))
                 time = (mu * st.raw_g[i] + (1 - mu) * st.raw_h[i] * pw[j + js]) * tree_time
                 end_here = cost(trunk + final_bits[i, j + js], time)
+                if fixed_depth is not None and i < depth - 1:
+                    end_here = np.full_like(end_here, np.inf)  # ablation: the cascade must reach stage d
                 o1 = int(np.argmin(end_here))
                 if i == depth - 1:
                     dp[i, j], pre[i, j] = end_here[o1], (1, o1)
                     continue
-                branch = bf_bits(n * st.branch_g[i], tilde_f(st.branch_g[i], st.branch_h[i] * pw[j + js], F))
+                branch = (bf_bits(n * st.branch_g[i], tilde_f(st.branch_g[i], st.branch_h[i] * pw[j + js], F))
+                          + filter_bits + threshold_bits)
                 go_on = cost(trunk + branch, time) + dp[i + 1, j + js]
                 o2 = int(np.argmin(go_on))
                 dp[i, j], pre[i, j] = (end_here[o1], (1, o1)) if end_here[o1] < go_on[o2] else (go_on[o2], (2, o2))
@@ -271,7 +322,7 @@ def optimize_cascade(
         if (branch_h * b).sum() + (final_h * f).sum() > F * (1 + 1e-9):
             continue  # never accept a plan that misses the target
         mem = (tree_bits[:d].sum() + bf_bits(n * st.raw_g[:d], t).sum() + bf_bits(n * branch_g, b).sum()
-               + bf_bits(n * final_g, f).sum())
+               + bf_bits(n * final_g, f).sum() + fixed.plan_bits(n, t, st.raw_g[:d], b, branch_g, f, final_g))
         time = float((mu * st.raw_g[:d] + (1 - mu) * st.raw_h[:d] * np.cumprod(t)).sum() * tree_time)
         objective = cost(mem, time)
         if best is None or objective < best.objective:
@@ -286,16 +337,20 @@ def optimize_cascade(
     filled = water_fill(np.zeros(0), np.zeros(0), st.final_g[d - 1], st.final_h[d - 1], F)
     f = filled[1] if filled is not None else None
     if f is not None and (st.final_h[d - 1] * f).sum() <= F * (1 + 1e-9):
-        mem = tree_bits[:d].sum() + bf_bits(n * st.final_g[d - 1], f).sum()
+        mem = (tree_bits[:d].sum() + bf_bits(n * st.final_g[d - 1], f).sum()
+               + fixed.plan_bits(n, np.ones(d), np.ones(d), np.ones(d - 1), np.zeros(d - 1), f, st.final_g[d - 1]))
         objective = cost(mem, d * tree_time)
         if best is None or objective < best.objective:
             best = CascadePlan(d, np.ones(d), np.zeros(d - 1), f, np.full(d - 1, np.inf), st.th_f[d - 1].copy(),
                                float(objective), float(mem), float((st.final_h[d - 1] * f).sum()), -1.0, "plbf",
                                float(d), np.ones(d), np.zeros(d - 1), st.final_g[d - 1].copy())
-    # Plain Bloom filter: memory ratio 1, no model time.
-    if best is None or cost(m_bf, 0.0) < best.objective:
+    # Plain Bloom filter: memory ratio 1 (plus one filter's framing), no model time.
+    m_plain = m_bf + filter_bits
+    if allow_bloom and (best is None or cost(m_plain, 0.0) < best.objective):
         best = CascadePlan(0, np.array([F]), np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0),
-                           float(cost(m_bf, 0.0)), m_bf, F, 0.0, "bloom")
+                           float(cost(m_plain, 0.0)), m_plain, F, 0.0, "bloom")
+    if best is None:
+        raise ValueError("no cascade meets the target under these ablation settings")
     return best
 
 
@@ -314,6 +369,7 @@ def evaluate_structure(
     regions: int = 8,
     segments: int = 100,
     p_base: float = 0.5,
+    fixed: FixedCosts = FixedCosts(),
 ) -> CascadePlan | None:
     """Exact plan for a fixed structure (depth, trunk exponents, branch candidate) on these scores.
 
@@ -338,7 +394,8 @@ def evaluate_structure(
     if expected > F * (1 + 1e-9):
         return None
     mem = (np.asarray(tree_bits, dtype=np.float64)[:d].sum() + bf_bits(n * st.raw_g[:d], t).sum()
-           + bf_bits(n * branch_g, b).sum() + bf_bits(n * final_g, f).sum())
+           + bf_bits(n * branch_g, b).sum() + bf_bits(n * final_g, f).sum()
+           + fixed.plan_bits(n, t, st.raw_g[:d], b, branch_g, f, final_g))
     time = float((mu * st.raw_g[:d] + (1 - mu) * st.raw_h[:d] * np.cumprod(t)).sum() * tree_time)
     objective = lam * mem / float(bf_bits(n, F)) + (1 - lam) * time / bf_time
     return CascadePlan(d, t, b, f, th_b.copy(), st.th_f[d - 1].copy(), float(objective), float(mem), expected,
@@ -358,6 +415,7 @@ def optimize_cascade_formats(
     segments: int = 100,
     levels: int = 20,
     p_base: float = 0.5,
+    fixed: FixedCosts = FixedCosts(),
 ) -> list[tuple[float, int, list[int], list[str]]]:
     """CLBF DP where every stage also picks its tree's storage format.
 
@@ -376,6 +434,8 @@ def optimize_cascade_formats(
     k, F = regions, target_fpr
     m_bf = float(bf_bits(n, F))
     pw = p_base ** np.arange(levels)
+    filter_bits, threshold_bits = 8.0 * fixed.filter, 8.0 * fixed.threshold
+    final_fixed = k * filter_bits + (k - 1) * threshold_bits
 
     def cost(mem_bits, time):
         return lam * mem_bits / m_bf + (1 - lam) * time / bf_time
@@ -388,7 +448,8 @@ def optimize_cascade_formats(
             st[fm] = stage_statistics(pos, neg, branch_candidates(neg)[ai][1], k, segments)
         final_bits = {fm: np.array([[bf_bits(n * st[fm].final_g[i], tilde_f(st[fm].final_g[i],
                                                                               st[fm].final_h[i] * pw[J], F)).sum()
-                                     for J in range(levels)] for i in range(depth)]) for fm in fmts}
+                                     for J in range(levels)] for i in range(depth)]) + final_fixed
+                      for fm in fmts}
         dp = np.full((depth + 1, levels), np.inf)
         pre: dict[tuple[int, int], tuple[int, int, str]] = {}
         for i in range(depth - 1, -1, -1):
@@ -397,14 +458,15 @@ def optimize_cascade_formats(
                 best = (np.inf, 1, 0, fmts[0])
                 for fm in fmts:
                     s = st[fm]
-                    trunk = bf_bits(n * s.raw_g[i], pw[js]) + tree_bits[fm][i]
+                    trunk = bf_bits(n * s.raw_g[i], pw[js]) + tree_bits[fm][i] + fixed.filters(n * s.raw_g[i], pw[js])
                     time = (mu * s.raw_g[i] + (1 - mu) * s.raw_h[i] * pw[j + js]) * tree_time
                     end_here = cost(trunk + final_bits[fm][i, j + js], time)
                     o = int(np.argmin(end_here))
                     if end_here[o] < best[0]:
                         best = (end_here[o], 1, o, fm)
                     if i < depth - 1:
-                        branch = bf_bits(n * s.branch_g[i], tilde_f(s.branch_g[i], s.branch_h[i] * pw[j + js], F))
+                        branch = (bf_bits(n * s.branch_g[i], tilde_f(s.branch_g[i], s.branch_h[i] * pw[j + js], F))
+                                  + filter_bits + threshold_bits)
                         go_on = cost(trunk + branch, time) + dp[i + 1, j + js]
                         o = int(np.argmin(go_on))
                         if go_on[o] < best[0]:

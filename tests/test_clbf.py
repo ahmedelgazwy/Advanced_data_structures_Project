@@ -149,3 +149,44 @@ def test_a_branch_threshold_on_the_top_tied_score_does_not_duplicate_keys():
     f._assemble(keys, ks, ns, full, seed=0)
     assert f.branches[0].n == 0  # nothing scores above the top score
     assert sum(bf.n for bf in f.finals) == len(keys)
+
+
+# ------------------------------------------------- idea 1, round 2: fixed costs and ablations
+@pytest.mark.parametrize("fmt", ["compact", "q8"])
+@pytest.mark.parametrize("fpr", [0.002, 0.02])
+def test_planned_memory_matches_the_built_filter(fmt, fpr):
+    """The optimizer charges every stored filter's framing, so plan and filter agree to a few bytes
+    (constant CLBF header, model name, and up to 1 byte of bit-array rounding per filter)."""
+    f, keys, _, _ = build(hard=True, model_format=fmt, fpr=fpr)
+    n_filters = len(f.trunks) + len(f.branches) + len(f.finals)
+    gap = f.size_bytes() - f.plan.bits / 8
+    assert 0 <= gap <= 64 + n_filters, (gap, f.plan.depth)
+
+
+def test_reference_objective_ignores_fixed_costs():
+    f_ref, _, _, _ = build(hard=True, model_format="q8", fixed_costs=False)
+    f_new, _, _, _ = build(hard=True, model_format="q8")
+    assert f_new.plan.bits > f_ref.plan.bits - 1e-9 or f_new.plan.depth != f_ref.plan.depth
+    assert f_new.size_bytes() <= f_ref.size_bytes() * 1.01  # charging overhead never builds a worse filter
+
+
+def test_ablation_switches():
+    no_branch, keys, test, _ = build(hard=True, model_format="compact", branches=False)
+    assert all(bf.n == 0 for bf in no_branch.branches)
+    no_trunk, _, _, _ = build(hard=True, model_format="compact", trunks=False)
+    assert np.all(no_trunk.plan.trunk_fpr >= 1)
+    forced, _, _, _ = build(hard=True, model_format="compact", fixed_depth=12, allow_bloom=False)
+    assert forced.depth == 12
+    one_region, _, _, _ = build(hard=True, model_format="compact", regions=1)
+    assert len(one_region.finals) <= 1
+    for f in (no_branch, no_trunk, forced, one_region):
+        assert f.contains_batch(keys).all() and f.contains_batch(test).mean() < 0.02
+        assert CascadedLBF.from_bytes(f.to_bytes()).contains_batch(keys).all()
+
+
+def test_trivial_filters_cost_one_byte():
+    from lbf.filters.clbf import _pack_filter
+
+    assert len(_pack_filter(BloomFilter.always_true(3))) == 1
+    bf = BloomFilter().build(["a", "b"], config={"fpr": 0.01})
+    assert len(_pack_filter(bf)) == 6 + len(bytes(bf._bits))

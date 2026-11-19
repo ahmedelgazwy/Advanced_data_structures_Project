@@ -1,6 +1,6 @@
 # Phase 5: reproduction, final benchmark and idea 1 (Person B), results
 
-8 Nov 2026. Filter design: `docs/filters.md`. Development results: `docs/phase4_report.md`.
+8 Nov 2026; round 2 added 14 Nov. Filter design: `docs/filters.md`. Development results: `docs/phase4_report.md`.
 Every table here is produced by `python -m lbf.eval.tables <url|words> [--final]`, and every
 figure by `python -m lbf.eval.plots`.
 
@@ -31,6 +31,16 @@ figure by `python -m lbf.eval.plots`.
   - It always picked uniform q8, never a per-tree mix.
   - The optimizer leaves out about 100 B of fixed cost per stage filter. That makes deep
     cascades up to 4.7% larger than planned, and at one target `auto` is beaten by plain q16.
+- **Idea 1, round 2 (Nov 8) fixes this and settles idea 1.** See
+  [the round-2 section](#idea-1-round-2-exact-clbf-cost-model-compact-framing-ablation).
+  - Compact filter framing and an exact cost model put planned memory within 0.1% of the built
+    filter.
+  - The revised CLBF is the smallest GBDT-based filter at every URL target: 146.6 KB at 0.1%
+    and 83.1 KB at 1%, 0.7–2.7% below PLBF and Ada-BF.
+  - The ablation shows where CLBF's saving comes from: final regions (+25–37% without them) and
+    choosing the depth (up to 2.2× with the whole model). At λ = 1 its trunk filters are never
+    used.
+  - λ = 0.999 is the better setting. On words it rejects 48× faster at identical memory.
 - **Words:** learned filters save only 11–26% over a Bloom filter (the model is weak, AUC ≈ 0.85),
   and the basic LBF does not beat it at all.
 
@@ -141,6 +151,9 @@ FPR under shift.
 | PLBF | 152.5 | **103.9** | 84.9 | **66.5** | **45.8** |
 | Ada-BF | **150.7** | 105.1 | 87.1 | 68.5 | 46.6 |
 | CLBF | 151.5 | 104.4 | **84.5** | 66.8 | 46.0 |
+
+Figure: `report/figures/final_url_gbdt.png`, the same panels as `final_url.png` with every
+variant restricted to GBDT models (like for like with CLBF).
 
 **PLBF memory (KB) and query time per model family:**
 
@@ -327,7 +340,7 @@ Findings:
    - At 0.5% on test, `auto` picked the plan with the best objective (q8, d = 55, 101.2 KB
      planned). It was built at 106.0 KB, and the shallower q16 plan (d = 17) came out smaller,
      at 104.4 KB.
-   - **Fix (next step): add a per-filter constant to the DP cost.** The fixed `planned_bits`
+   - **Fix (done in round 2, below): add a per-filter constant to the DP cost.** The fixed `planned_bits`
      check (5% tolerance) never fired for CLBF, because the worst case was 4.7%.
 5. **λ trades memory for reject speed, and cheap trees make this trade-off matter more.**
    (Test, 0.1% target; trees = expected trees evaluated per negative query; reject time measured
@@ -344,6 +357,100 @@ Findings:
    5× slower than at λ = 0.999 for 3.3% less memory. **λ = 0.999 is the better operating point
    with quantized trees.** It is still 4% smaller than the compact CLBF at λ = 1, and about as
    fast.
+
+## Idea 1, round 2: exact CLBF cost model, compact framing, ablation
+
+Run on the server on Nov 8 (`scripts/run_round2.sh`). First the development configs
+`idea1_round2_{url,words}_dev`; then, only after `scripts/check_round2_gate.py` passed on those,
+the CLBF-only final configs `final_clbf_v2_{url,words}` (test + shift sets, 5 seeds). Both gates
+passed. Zero false negatives in all 1,335 rows. The test set was opened once per final config.
+
+**What changed** (`docs/filters.md`, "Round 2"):
+- **Compact framing.** The CLBF stores its internal filters itself: 1 byte for an accept-all or
+  empty filter, and 6 bytes plus the bits otherwise.
+- **Fixed costs in the optimizer.** It charges those bytes and each threshold's (`FixedCosts`),
+  so the plan equals the built size.
+- **Ablation switches** for the component study.
+
+**CLBF on test, KB (measured FPR) at target, and the gap to the next-best GBDT filter:**
+
+| URL | 0.1% | 0.5% | 1.0% | 2.0% | 5.0% |
+|---|---|---|---|---|---|
+| CLBF, round 1 (`auto`) | 151.5 | 104.4 | 84.5 | 66.8 | 46.0 |
+| **CLBF, round 2 (`auto` = q8)** | **146.6** (0.10%) | **102.6** (0.55%) | **83.1** (1.04%) | **65.6** (2.05%) | **45.5** (5.04%) |
+| Best other GBDT filter | 150.7 (Ada-BF) | 103.9 (PLBF) | 84.9 (PLBF) | 66.5 (PLBF) | 45.8 (PLBF) |
+| Round 2 vs round 1 | −3.2% | −1.7% | −1.7% | −1.8% | −1.1% |
+| Round 2 vs best other GBDT filter | −2.7% | −1.3% | −2.1% | −1.4% | −0.7% |
+
+| Words | 0.1% | 0.5% | 1.0% | 2.0% | 5.0% |
+|---|---|---|---|---|---|
+| CLBF, round 1 | 590.5 | 435.5 | 368.7 | 302.0 | 213.8 |
+| **CLBF, round 2** | **589.4** | **434.5** | **367.7** | **301.0** | **212.7** |
+| PLBF | 590.8 | 435.8 | 369.0 | 302.3 | 214.1 |
+
+Findings:
+
+1. **Plans are now exact.**
+   - Built memory is within 0.1% of plan in every configuration: 0.098% worst case on URLs and
+     0.025% on words. Round 1 reached +4.7%.
+   - With GBDT models, the revised CLBF is now the smallest filter at every URL target, by 0.7–2.7%.
+     Words gains only 0.2–0.5%, because the model there is weak.
+2. **The saving comes from compact framing, not from the smarter objective.**
+   - The ablation row "reference objective (no fixed costs)" is identical to the full CLBF on both
+     datasets.
+   - With 1- and 6-byte framing the remaining fixed costs are too small to change which plan wins.
+     Charging them makes the plan an exact prediction, but changes no decision.
+3. **`auto` still always picks uniform q8.**
+   - It is identical to the q8 CLBF at every target on dev and test (gate: `auto` = best single
+     format).
+   - So per-tree format choice remains a negative result on this data.
+
+**Which CLBF components save memory** (`report/figures/round2_clbf_ablation.png`; q8 trees,
+validation, λ = 1; extra total memory when the component is removed):
+
+| Removed | URL, 0.1% / 1% / 5% | Words, 0.1% / 1% / 5% |
+|---|---|---|
+| Multiple final regions (use one) | +25.4% / +36.2% / +36.8% | +9.3% / +14.9% / +25.8% |
+| Depth choice (use all 280 trees) | +27.2% / +57.2% / +117.1% | +8.6% / +14.6% / +26.4% |
+| Depth choice (use one tree) | +14.6% / +10.0% / +1.6% | +0.2% / +0.4% / +0.6% |
+| Branch exits | +2.8% / +0.4% / +0.3% | 0 |
+| Trunk filters | 0 | 0 |
+| Fixed costs in the objective | 0 | 0 |
+
+4. **CLBF's memory advantage comes from two things:**
+   - PLBF-style **final regions**, which are worth 25–37% on URLs;
+   - **choosing how many trees to keep**: the whole model costs up to 2.2×, and a single tree
+     10–15% at the strict targets.
+5. **Branch exits matter little, and trunk filters not at all, when memory is the only goal.**
+   - At λ = 1 the optimizer sets every trunk FPR to 1, so removing trunks changes nothing.
+   - CLBF with λ = 1 is therefore "PLBF on a chosen prefix, with branch exits".
+   - The trunks exist for reject speed, as the λ sweep shows.
+6. **One ablation overshoots its target.** On words, forcing all 280 trees with the Bloom fallback
+   disabled gives 2.1× the target FPR at 0.1%. Hundreds of tiny per-stage regions are estimated
+   from a finite tuning set, and the estimate breaks down. Every regular configuration stays
+   within 1.0–1.3× of target.
+
+**λ trade-off on test, 0.1% target** (`report/figures/round2_clbf_lambda_url.png`, `..._words.png`):
+
+| | λ = 0.5 | 0.9 | 0.99 | 0.999 | 1 |
+|---|---|---|---|---|---|
+| URL: KB | 228.6 | 182.3 | 159.8 | 155.5 | 146.6 |
+| URL: trees per negative / mean reject | 0.06 / 3.4 µs | 0.50 / 26 µs | 2.0 / 55 µs | 4.3 / 62 µs | 46 / 268 µs |
+| Words: KB | 591.0 | 590.0 | 589.6 | **589.4** | 589.4 |
+| Words: trees per negative / mean reject | 0.00 / 1.6 µs | 0.01 / 1.6 µs | 0.02 / 1.6 µs | **0.05 / 1.6 µs** | 11.8 / 78 µs |
+
+7. **Use λ = 0.999, not λ = 1.**
+   - On words, λ = 0.999 gives *identical* memory and rejects 48× faster: one early trunk filter
+     stops almost every negative, at a cost of a few bytes. λ = 1 refuses even that.
+   - On URLs, λ = 0.999 costs 6% more memory than λ = 1 but rejects 4.3× faster. It is still 4%
+     smaller than the compact CLBF at λ = 1 (162.5 KB).
+
+**Verdict on idea 1** (compression-aware CLBF):
+- **Positive, modest:** cheaper tree storage (2–8% against compact) and compact filter framing
+  (1–3%) make CLBF the smallest GBDT-based filter on URLs.
+- **Negative:** choosing a format per tree never helped; uniform q8 always wins.
+- **Neutral:** charging fixed costs makes plans exact but changes no decision.
+- **Informative:** the ablation shows where CLBF's advantage over PLBF really comes from.
 
 ## Words dataset (370,105 keys)
 
@@ -446,20 +553,14 @@ Findings:
 
 ## Next steps
 
-**Person B (filters)**
-1. **Idea 1, round 2.**
-   - Add the per-filter constant (about 80–105 B) to the CLBF DP cost.
-   - Re-run `idea1_url_dev`, and check that `auto` then matches or beats the best single format
-     at every target.
-   - Run the planned ablation of which CLBF component matters: depth choice, branch exits,
-     final regions.
-2. **Phase 7 complexity.**
-   - Extend `docs/milestone1_analysis.md` with the per-stage format DP (formats × the CLBF DP
-     cost) and the quantized encodings.
-   - Report build times and reject times from these CSVs.
+Updated 2026-11-14, after idea 1 round 2.
 
-**Person A (models)**
-1. **Idea 3 (shift robustness).** The ratios above are the baseline to beat, especially
-   PhiUSIIL (about 100× at 1%) and top sites (2–4×).
-2. **Neural models for words**, to test whether a stronger model rescues the learned filters
-   there.
+**Person B (filters): done.**
+- Round 2 is above.
+- The complexity analysis is in `docs/milestone1_analysis.md` §7a.
+- What remains is the write-up: the final report (`report/final.tex`) and slides.
+
+**Person A (models):** see `docs/person_a_next_steps.md`:
+- idea 3 (shift robustness), with the ratios above as the baseline;
+- neural models for words;
+- the models sections of the report.

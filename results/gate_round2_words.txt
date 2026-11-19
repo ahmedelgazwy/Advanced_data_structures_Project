@@ -1,0 +1,10 @@
+[gate words] mean memory (bytes) by target and format:
+model_format      auto   compact       q16        q8
+target_fpr                                          
+0.001         588839.0  590395.0  589146.0  588839.0
+0.005         433866.0  435422.0  434172.0  433866.0
+0.010         367123.0  368678.0  367429.0  367123.0
+0.020         300378.0  301933.0  300685.0  300378.0
+0.050         212150.0  213705.0  212456.0  212150.0
+[gate words] max |built - planned| / built = 0.025%
+[gate words] passed

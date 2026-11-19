@@ -20,7 +20,14 @@ trees reached after trunk filtering. Legacy staged models retain the eager path.
 config: model, fpr, lam (memory vs reject-time weight, default 1 = memory
 only), mu (0), model_format, seed, staged_scores (`Scores` with 2-D arrays),
 regions (8), segments (100), score_margin, tree_time / bf_time (otherwise
-measured when lam < 1).
+measured when lam < 1), fixed_costs (True: the optimizer charges each stored
+filter's framing; False reproduces the reference objective), and the ablation
+switches branches / trunks (True), fixed_depth (None) and allow_bloom (True).
+
+Serialization (version 2) stores the internal filters compactly: one mode byte
+for an accept-all or empty filter, mode + k + m (6 bytes) plus the bit array
+otherwise. Hash seeds follow from one stored base seed, so a deep cascade does
+not pay a full Bloom-filter header (36 bytes with framing) per stage.
 """
 
 from __future__ import annotations
@@ -31,22 +38,51 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
-from lbf.filters.bloom import BloomFilter
+from lbf.filters.bloom import NORMAL, BloomFilter
 from lbf.filters.learned import (
     LearnedFilter,
     blob_digest,
     freeze_model,
     pack_model,
-    pack_parts,
     separate_thresholds,
     unpack_model,
-    unpack_parts,
 )
-from lbf.optimize.cascade import evaluate_structure, optimize_cascade, optimize_cascade_formats
+from lbf.optimize.cascade import FixedCosts, evaluate_structure, optimize_cascade, optimize_cascade_formats
 from lbf.utils.hashing import Key
 from lbf.utils.serialization import check_header, pack_header
 
-_PARAMS = struct.Struct("<dII")  # score margin, depth d, final regions k
+_PARAMS = struct.Struct("<dIIQ")  # score margin, depth d, final regions k, base hash seed
+_FILTER = struct.Struct("<BBI")  # mode, k, m_bits of a filter that stores bits
+# What each stored filter / threshold costs beyond its bit array, for the optimizer.
+FIXED_COSTS = FixedCosts(filter=_FILTER.size, trivial=1, threshold=8)
+# Hash-seed offsets of the trunk, branch and final filters from the base seed.
+_TRUNK_SEED, _BRANCH_SEED, _FINAL_SEED = 0, 1000, 2000
+
+
+def _pack_filter(bf: BloomFilter) -> bytes:
+    if bf.mode != NORMAL:
+        return bytes([bf.mode])
+    if bf.k > 255 or bf.m >= 1 << 32:
+        raise ValueError("CLBF filters need k <= 255 and m < 2**32 bits")
+    return _FILTER.pack(bf.mode, bf.k, bf.m) + bytes(bf._bits)
+
+
+def _unpack_filter(blob: bytes, off: int, seed: int) -> tuple[BloomFilter, int]:
+    if off >= len(blob):
+        raise ValueError("truncated CLBF filter")
+    mode = blob[off]
+    if mode != NORMAL:
+        return BloomFilter(seed=seed, mode=mode), off + 1
+    if len(blob) < off + _FILTER.size:
+        raise ValueError("truncated CLBF filter header")
+    _, k, m = _FILTER.unpack_from(blob, off)
+    off += _FILTER.size
+    size = (m + 7) // 8
+    if len(blob) < off + size:
+        raise ValueError("truncated CLBF filter bits")
+    bf = BloomFilter(m, k, seed)
+    bf._bits[:] = blob[off : off + size]
+    return bf, off + size
 _MIN_FPR = 1e-12
 _STAGED_CACHE: dict[tuple, np.ndarray] = {}  # per-format staged scores, reused across builds (idea 1)
 
@@ -69,7 +105,7 @@ def _bf(keys: Sequence[Key], fpr: float, seed: int) -> BloomFilter:
 class CascadedLBF(LearnedFilter):
     name = "clbf"
     MAGIC = b"LBFX"
-    VERSION = 1
+    VERSION = 2
     score_kind = "staged"
 
     def __init__(self) -> None:
@@ -99,6 +135,8 @@ class CascadedLBF(LearnedFilter):
         self.margin = float(config.get("score_margin", self.margin))
         self.tree_formats: list[str] = []
         self.format_report: dict[str, float] = {}
+        self.seed = seed
+        self._fixed = FIXED_COSTS if config.get("fixed_costs", True) else FixedCosts()
         if self.model_format == "auto":
             return self._build_auto(keys, negatives, config, target, seed)
         full, full_blob = freeze_model(config["model"], self.model_format)
@@ -123,6 +161,8 @@ class CascadedLBF(LearnedFilter):
             key_stats, neg_stats, target, tree_bits, lam=lam, mu=mu,
             tree_time=float(tree_time or 1.0), bf_time=float(bf_time or 1.0),
             regions=int(config.get("regions", 8)), segments=int(config.get("segments", 100)),
+            fixed=self._fixed, branches=bool(config.get("branches", True)), trunks=bool(config.get("trunks", True)),
+            fixed_depth=config.get("fixed_depth"), allow_bloom=bool(config.get("allow_bloom", True)),
         )
         self._assemble(keys, key_stats, neg_stats, full, seed)
         return self
@@ -149,7 +189,7 @@ class CascadedLBF(LearnedFilter):
         if lam < 1 and (tree_time is None or bf_time is None):  # all formats decode to the same float64 trees
             tree_time, bf_time = self._measure_times(frozen[formats[0]], keys, negatives, target)
         common = dict(lam=lam, mu=mu, tree_time=float(tree_time or 1.0), bf_time=float(bf_time or 1.0),
-                      regions=regions, segments=segments)
+                      regions=regions, segments=segments, fixed=self._fixed)
         options = []  # (objective, plan, label, model, key_stats, neg_stats)
         for fm in formats:
             plan = optimize_cascade(stats[fm][0], stats[fm][1], target, bits[fm], **common)
@@ -194,7 +234,7 @@ class CascadedLBF(LearnedFilter):
         self.trunks, self.branches, self.finals = [], [], []
         if d == 0:  # the plan is a plain Bloom filter: no model is stored
             self.model, self._model_blob = None, b""
-            self.trunks = [_bf(keys, float(plan.trunk_fpr[0]), seed)]
+            self.trunks = [_bf(keys, float(plan.trunk_fpr[0]), seed + _TRUNK_SEED)]
             return
         self.model, self._model_blob = freeze_model(full.truncate(d), self.model_format)
         # Same split of the build data, but no tied score sits on a threshold (duplicates were costly).
@@ -207,19 +247,20 @@ class CascadedLBF(LearnedFilter):
         m = self.margin
         for j in range(d):
             s = key_stats[:, j]
-            self.trunks.append(_bf([keys[i] for i in np.flatnonzero(alive)], plan.trunk_fpr[j], seed + j))
+            self.trunks.append(_bf([keys[i] for i in np.flatnonzero(alive)], plan.trunk_fpr[j],
+                                   seed + _TRUNK_SEED + j))
             if j < d - 1:
                 th = self.branch_thresholds[j]
                 branch = alive & (s > th - m)  # keys this close to th are stored on both paths
                 self.branches.append(_bf([keys[i] for i in np.flatnonzero(branch)], plan.branch_fpr[j],
-                                         seed + 1000 + j))
+                                         seed + _BRANCH_SEED + j))
                 alive &= s <= th + m
             else:
                 lo = np.searchsorted(self.final_thresholds, s - m, side="left")
                 hi = np.searchsorted(self.final_thresholds, s + m, side="left")
                 for r, fpr in enumerate(plan.final_fpr):
                     members = np.flatnonzero(alive & (lo <= r) & (hi >= r))
-                    self.finals.append(_bf([keys[i] for i in members], fpr, seed + 2000 + r))
+                    self.finals.append(_bf([keys[i] for i in members], fpr, seed + _FINAL_SEED + r))
 
     # ---------------------------------------------------------------- queries
     def contains_scored_batch(self, xs: Sequence[Key], staged: np.ndarray) -> np.ndarray:
@@ -309,12 +350,12 @@ class CascadedLBF(LearnedFilter):
     # ---------------------------------------------------------- serialization
     def to_bytes(self) -> bytes:
         k = len(self.finals)
-        parts = [bf.to_bytes() for bf in (*self.trunks, *self.branches, *self.finals)]
-        body = _PARAMS.pack(self.margin, self.depth, k)
+        filters = b"".join(_pack_filter(bf) for bf in (*self.trunks, *self.branches, *self.finals))
+        body = _PARAMS.pack(self.margin, self.depth, k, getattr(self, "seed", 0))
         if self.depth:
             body = (pack_model(self.model, self._model_blob) + body
                     + self.branch_thresholds.astype("<f8").tobytes() + self.final_thresholds.astype("<f8").tobytes())
-        return pack_header(self.MAGIC, self.VERSION) + struct.pack("<B", self.depth > 0) + body + pack_parts(parts)
+        return pack_header(self.MAGIC, self.VERSION) + struct.pack("<B", self.depth > 0) + body + filters
 
     @classmethod
     def from_bytes(cls, blob: bytes) -> "CascadedLBF":
@@ -324,7 +365,7 @@ class CascadedLBF(LearnedFilter):
         off += 1
         if has_model:
             f.model, f._model_blob, off = unpack_model(blob, off)
-        f.margin, f.depth, k = _PARAMS.unpack_from(blob, off)
+        f.margin, f.depth, k, f.seed = _PARAMS.unpack_from(blob, off)
         off += _PARAMS.size
         d = f.depth
         if d:
@@ -332,18 +373,23 @@ class CascadedLBF(LearnedFilter):
             off += 8 * (d - 1)
             f.final_thresholds = np.frombuffer(blob, dtype="<f8", count=k - 1, offset=off).astype(np.float64)
             off += 8 * (k - 1)
-            parts, _ = unpack_parts(blob, off, d + (d - 1) + k)
-            bfs = [BloomFilter.from_bytes(p) for p in parts]
-            f.trunks, f.branches, f.finals = bfs[:d], bfs[d : 2 * d - 1], bfs[2 * d - 1 :]
+            seeds = ([f.seed + _TRUNK_SEED + j for j in range(d)] + [f.seed + _BRANCH_SEED + j for j in range(d - 1)]
+                     + [f.seed + _FINAL_SEED + r for r in range(k)])
         else:
-            (trunk,), _ = unpack_parts(blob, off, 1)
-            f.trunks = [BloomFilter.from_bytes(trunk)]
+            seeds = [f.seed + _TRUNK_SEED]
+        bfs = []
+        for seed in seeds:
+            bf, off = _unpack_filter(blob, off, seed)
+            bfs.append(bf)
+        if off != len(blob):
+            raise ValueError("trailing bytes in CLBF payload")
+        f.trunks, f.branches, f.finals = (bfs[:d], bfs[d : 2 * d - 1], bfs[2 * d - 1 :]) if d else (bfs, [], [])
         return f
 
     def describe(self) -> dict[str, Any]:
         d = super().describe()
         filters = (*self.trunks, *self.branches, *self.finals)
-        d.update(depth=self.depth, filter_bytes=sum(bf.size_bytes() for bf in filters),
+        d.update(depth=self.depth, filter_bytes=sum(len(_pack_filter(bf)) for bf in filters),
                  trunk_keys=[bf.n for bf in self.trunks], branch_keys=[bf.n for bf in self.branches],
                  final_keys=[bf.n for bf in self.finals])
         if self.plan is not None:

@@ -1,0 +1,10 @@
+[gate url] mean memory (bytes) by target and format:
+model_format      auto   compact       q16        q8  quantized
+target_fpr                                                     
+0.001         146905.0  162332.0  148345.0  146905.0   152338.0
+0.005         102694.0  110233.0  103015.0  102694.0   104188.0
+0.010          83388.0   90346.0   83600.0   83388.0    84754.0
+0.020          65390.0   70362.0   65770.0   65390.0    66856.0
+0.050          45280.0   46628.0   45467.0   45280.0    45732.0
+[gate url] max |built - planned| / built = 0.098%
+[gate url] passed

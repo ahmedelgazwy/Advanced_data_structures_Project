@@ -170,6 +170,31 @@ It keeps the plan with the lowest objective (memory, or memory + λ·reject time
 (default 100) caps the trees considered. `describe()` reports `tree_formats` and every
 candidate's objective (`format_report`).
 
+**Round 2: fixed costs and compact framing** (Nov 8, after the Phase 5 final run).
+- **The problem.** The reference objective sizes every filter by n·ln(1/f)/ln²2 alone. Every
+  stored filter also had a 32-byte Bloom-filter header plus a 4-byte length prefix,
+  including the accept-all trunks a cascade stores at every stage. With cheap q8 trees the
+  optimizer chose deep cascades (up to 59 stages, 125 filters), which were built up to 4.7%
+  over plan.
+- **Compact framing.** The CLBF now stores its internal filters itself:
+  - one mode byte for an accept-all or empty filter, and mode + k + m (6 bytes) plus the bit
+    array otherwise;
+  - hash seeds derived from one stored base seed;
+  - serialization version 2.
+- **The optimizer charges fixed costs.** `FixedCosts(filter=6, trivial=1, threshold=8)` is
+  added inside the DP and to the plan's bits, so planned memory equals the built filter's to
+  within the constant CLBF header (`test_planned_memory_matches_the_built_filter`).
+  `fixed_costs: false` reproduces the reference objective.
+- **Ablation switches** (config keys, default on), for the component ablation:
+  - `branches: false` drops branch exits;
+  - `trunks: false` sets every trunk FPR to 1;
+  - `regions: 1` uses one final filter;
+  - `fixed_depth: d` forces the depth, with `allow_bloom: false` so the plan can't fall back
+    to a plain Bloom filter.
+- **Configs:** `experiments/configs/idea1_round2_*_dev.yaml` (formats, λ sweep, ablation) and
+  the gated `final_clbf_v2_*.yaml`, run by `scripts/run_round2.sh`. Tables:
+  `python -m lbf.eval.tables url --round2`.
+
 ## Running the benchmarks
 
 ```bash

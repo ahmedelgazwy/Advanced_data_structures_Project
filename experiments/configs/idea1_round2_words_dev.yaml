@@ -1,0 +1,34 @@
+# Idea 1, round 2, development run on words (validation only).
+# The CLBF optimizer now charges every stored filter's fixed bytes (FixedCosts) and the
+# CLBF stores its internal filters compactly (1 byte if trivial, 6 bytes + bits otherwise).
+# Part A: CLBF in each storage format and `auto` (max_depth 100), lambda = 1.
+# Part B: lambda sweep at 0.1% for q8 and auto (memory vs trees evaluated per negative).
+# Part C: ablation on q8, the format auto chose in round 1: no branch exits, no trunk
+#         filters, one final region, forced depth 1 or 280 (no depth choice), and the
+#         reference objective without fixed costs.
+name: idea1_round2_words_dev
+dataset: words
+eval: {split: val}
+variant: clbf
+seeds: [0, 1, 2]
+timing: {n_queries: 300, repeats: 1, seeds: [0]}
+runs:
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: compact}], grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q16}], grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q8}], grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: auto}], params: {max_depth: 100}, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: auto}], params: {max_depth: 100}, grid: {fpr: [0.001], lam: [0.5, 0.9, 0.99, 0.999, 1.0]}, seeds: [0]}
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q8}], grid: {fpr: [0.001], lam: [0.5, 0.9, 0.99, 0.999, 1.0]}, seeds: [0]}
+  # ablation: no branch exits
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q8}], params: {branches: false}, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  # ablation: no trunk filters
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q8}], params: {trunks: false}, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  # ablation: one final region
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q8}], params: {regions: 1}, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  # ablation: forced depth 1
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q8}], params: {fixed_depth: 1, allow_bloom: false}, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  # ablation: forced depth 280 (whole model)
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q8}], params: {fixed_depth: 280, allow_bloom: false}, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+  # ablation: reference objective (no fixed costs)
+  - {models: [{family: gbdt_chars, seed: 0, params: {n_estimators: 280}, format: q8}], params: {fixed_costs: false}, grid: {fpr: [0.001, 0.005, 0.01, 0.02, 0.05], lam: [1.0]}}
+output: results/idea1_round2_words_dev.csv
