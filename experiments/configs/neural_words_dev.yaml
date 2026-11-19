@@ -1,0 +1,23 @@
+# Full-data CPU training with the exact architectures and optimizer settings from
+# neural_url_dev.yaml. Tune on half of words validation; measure on the other half.
+# Native/compact formats reuse one fit per architecture. No test/shift access.
+name: neural_words_dev
+dataset: words
+eval: {split: val}
+grid: {fpr: [0.001, 0.01]}
+seeds: [0, 1, 2]
+timing: {n_queries: 100, repeats: 3, seeds: [0]}
+models:
+  - {family: char_cnn, seed: 0, params: {embedding_dim: 16, channels: [8], epochs: 5, batch_size: 256, verbose: true}, format: native}
+  - {family: char_cnn, seed: 0, params: {embedding_dim: 16, channels: [8], epochs: 5, batch_size: 256, verbose: true}, format: compact}
+  - {family: char_gru, seed: 0, params: {embedding_dim: 16, hidden_dim: 8, epochs: 5, batch_size: 256, verbose: true}, format: native}
+  - {family: char_gru, seed: 0, params: {embedding_dim: 16, hidden_dim: 8, epochs: 5, batch_size: 256, verbose: true}, format: compact}
+  - {family: tiny_transformer, seed: 0, params: {embedding_dim: 32, heads: 2, layers: 1, feedforward_dim: 32, epochs: 5, batch_size: 256, verbose: true}, format: native}
+  - {family: tiny_transformer, seed: 0, params: {embedding_dim: 32, heads: 2, layers: 1, feedforward_dim: 32, epochs: 5, batch_size: 256, verbose: true}, format: compact}
+runs:
+  - {variant: bloom}
+  - {variant: lbf}
+  - {variant: sandwiched}
+  - {variant: plbf, params: {segments: 1000, regions: 5}}
+  - {variant: adabf}
+output: results/neural_words_dev.csv
