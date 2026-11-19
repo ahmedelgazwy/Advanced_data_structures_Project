@@ -1,0 +1,27 @@
+# Idea 3 direction A: randomize URL scheme/www surface markers on benign training
+# negatives only. Compare with the otherwise-identical unaugmented GBDT baseline.
+# The HTTPS+www proxy is derived solely from the fixed validation holdout.
+# Candidate sizes are the compact 2- and 13-tree models selected by the prior
+# URL validation memory frontier; best_per_target selects by treatment/filter.
+# Filter seeds are 0..4.
+name: idea3_url_dev
+dataset: url
+eval: {split: val, validation_proxy: url_https_www}
+grid:
+  fpr: [0.001, 0.005, 0.01, 0.02, 0.05]
+seeds: [0, 1, 2, 3, 4]
+timing: {n_queries: 300, repeats: 1, seeds: [0]}
+models:
+  - {family: gbdt, seed: 0, params: {n_estimators: 2}, format: compact}
+  - {family: gbdt, seed: 0, params: {n_estimators: 13}, format: compact}
+  - {family: gbdt, seed: 0, params: {n_estimators: 2}, format: compact,
+     training_augmentation: {method: url_surface_v1, seed: 20261118}}
+  - {family: gbdt, seed: 0, params: {n_estimators: 13}, format: compact,
+     training_augmentation: {method: url_surface_v1, seed: 20261118}}
+runs:
+  - {variant: bloom}
+  - {variant: lbf}
+  - {variant: sandwiched}
+  - {variant: plbf, params: {segments: 1000, regions: 5}}
+  - {variant: adabf}
+output: results/idea3_url_dev.csv
