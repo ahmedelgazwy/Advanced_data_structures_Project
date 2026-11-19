@@ -1,9 +1,11 @@
-"""Train/cache all distinct models in a filter config, without reading evaluation data.
+"""Train/cache all distinct models in a filter config without opening held-out data.
 
     python -m lbf.eval.train_models experiments/configs/neural_url_dev.yaml
 
 The normal benchmark reuses these exact native checkpoints and restores the chosen
 format before calibration. Per-epoch loss/count metadata lives beside each cache.
+If URL training augmentation is configured, the validation split is read only to
+exclude transformed training strings that collide with development data.
 """
 
 from __future__ import annotations
@@ -23,6 +25,9 @@ def train_config(cfg: dict, family: str | None = None) -> list[dict]:
         raise FileNotFoundError(f'dataset {dataset!r} is not prepared; run python -m lbf.data.prepare {dataset}')
     keys = splits.load_keys(dataset)
     negatives = splits.load_negatives(dataset, 'train')
+    specs = [spec for run in _runs(cfg) for spec in _model_specs(run) if spec is not None]
+    validation = (splits.load_negatives(dataset, 'val')
+                  if any(spec.get('training_augmentation') for spec in specs) else None)
     seen, trained = set(), []
     for run in _runs(cfg):
         for spec in _model_specs(run):
@@ -35,7 +40,7 @@ def train_config(cfg: dict, family: str | None = None) -> list[dict]:
                 continue
             seen.add(key)
             print(f"Training/cache: {key}", flush=True)
-            model = fitted_model(dataset, spec, keys, negatives)
+            model = fitted_model(dataset, spec, keys, negatives, validation=validation)
             metadata = dict(family=spec['family'], **model.training_metadata)
             trained.append(metadata)
             print(json.dumps(metadata, sort_keys=True), flush=True)

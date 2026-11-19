@@ -45,6 +45,7 @@ import yaml
 
 import lbf
 from lbf.data import splits
+from lbf.data.augmentation import validation_surface_proxy
 from lbf.eval.metrics import (
     batched_time_ns,
     false_negatives,
@@ -104,6 +105,8 @@ class Data:
     evals: dict[str, list[str]]
     # How to get each set's scores: split checksum (for caching) and row indices into it.
     sources: dict[str, tuple[str | None, np.ndarray | None]] = field(default_factory=dict)
+    validation: list[str] | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 def _synthetic(spec: dict[str, Any]) -> Data:
@@ -130,15 +133,26 @@ def load_data(cfg: dict[str, Any]) -> Data:
                 for s, f in [("keys", "keys.csv"), ("train", "negatives_train.csv"), ("val", "negatives_val.csv")]}
     split = cfg["eval"].get("split", "val")
     shifted = cfg["eval"].get("shifted", []) or []
+    validation_proxy = cfg["eval"].get("validation_proxy")
+    if validation_proxy and (split != "val" or dataset != "url" or shifted):
+        raise ValueError("validation_surface_proxy is restricted to URL development runs with eval.split=val")
+    if validation_proxy not in (None, "url_https_www"):
+        raise ValueError(f"unknown validation proxy {validation_proxy!r}")
     if shifted == "all":
         shifted = splits.list_shifted(dataset)
-    data = Data(keys, train, val, {}, {"keys": (checksum["keys"], None)})
+    data = Data(keys, train, val, {}, {"keys": (checksum["keys"], None)}, validation=val)
     if split == "val":
         order = np.random.default_rng(HOLDOUT_SEED).permutation(len(val))
         tune_idx, hold_idx = np.sort(order[: len(val) // 2]), np.sort(order[len(val) // 2 :])
         data.tune = [val[i] for i in tune_idx]
         data.evals["val_holdout"] = [val[i] for i in hold_idx]
         data.sources.update(tune=(checksum["val"], tune_idx), val_holdout=(checksum["val"], hold_idx))
+        if validation_proxy:
+            proxy, proxy_metadata = validation_surface_proxy(
+                data.evals["val_holdout"], keys, train, val
+            )
+            data.evals["val_shift_proxy"] = proxy
+            data.metadata["validation_proxy"] = proxy_metadata
     elif split == "test":
         data.sources["tune"] = (checksum["val"], None)
     else:
@@ -191,7 +205,7 @@ class ModelContext:
 
 def prepare_model(cfg: dict[str, Any], spec: dict[str, Any], data: Data) -> ModelContext:
     t0 = time.perf_counter()
-    model = fitted_model(cfg["dataset"], spec, data.keys, data.train)
+    model = fitted_model(cfg["dataset"], spec, data.keys, data.train, validation=data.validation)
     if spec.get("format") == AUTO:  # the filter picks (and freezes) the format itself
         return ModelContext(dict(spec), model, model, b"", {}, time.perf_counter() - t0, data)
     frozen, blob = freeze_model(model, spec.get("format", "native"))
@@ -297,7 +311,8 @@ def run_one(
         "bits_per_key": 8 * memory / len(data.keys),
         "false_negatives": fn,
         "build_s": build_s,
-        "details": json.dumps({**filt.describe(), **({"model_fit_and_score_s": ctx.fit_s,
+        "details": json.dumps({**filt.describe(), "development_data": data.metadata,
+                               **({"model_fit_and_score_s": ctx.fit_s,
                                "candidate_model_bytes": len(ctx.blob),
                                "training": getattr(ctx.model, 'training_metadata', {})} if ctx else {})},
                               sort_keys=True, default=float),
