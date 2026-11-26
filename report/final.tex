@@ -16,11 +16,11 @@
 \newcommand{\us}{\,$\mu$s\xspace}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 \newcolumntype{R}{>{\raggedleft\arraybackslash}X}
-% Placeholder for sections Person A (Ruben) writes. Remove each box once the text is in.
-\definecolor{todoA}{HTML}{FDF1DC}
-\newcommand{\todoA}[1]{\par\smallskip\noindent\fcolorbox{orange}{todoA}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\small\textbf{[Person A (Ruben) to write]}\enspace #1}}\par\smallskip}
 \hypersetup{pdftitle={COSC 520 Final Project: Learned Bloom Filters},
   pdfauthor={Ruben Ispiryan and Ahmed Elgazwy}}
+
+\input{phase6_words_rows.tex}
+\input{phase6_idea3_rows.tex}
 
 \begin{document}
 \begin{center}
@@ -42,13 +42,15 @@ negative. We reproduce Fast PLBF with the authors' code and run the authors' C++
 pipeline: our CLBF uses 1--12\% fewer bits per key. On 211,577 malicious URLs, learned
 filters use 71--84\% less memory than a Bloom filter at equal false-positive rate (FPR)
 on the held-out test set, and the smallest filters pair PLBF or Ada-BF with a small
-neural model (2.13 bits per key at 1\% FPR, against 9.59). Every learned filter,
-however, accepts \emph{every} query on 2024 legitimate URLs that differ only in surface
+neural model (2.13 bits per key at 1\% FPR, against 9.59). Every learned filter in the original benchmark,
+however, accepts \emph{every} query on 2024 legitimate URLs with a different surface
 form. Our first contribution makes CLBF compression-aware: quantized tree formats,
 compact filter framing and an exact cost model make it the smallest GBDT-based filter
 at every target, and an ablation shows that its saving comes from final score regions
 and the choice of model depth, not from its early-rejection filters.
-\textcolor{orange}{[Person A: one sentence on idea 3.]}
+Randomizing benign training prefixes reduces PLBF's PhiUSIIL FPR from 100\% to 0.201\%
+at the 1\% target, with about twice the original PLBF's memory and a remaining
+$1.86\times$ FPR increase on top sites.
 \end{abstract}
 
 \section{Introduction}
@@ -79,7 +81,7 @@ under a common protocol, (2) how much does the model's storage format matter, an
         formats, five seeds and four distribution-shift sets (\S\ref{sec:bench}, \S\ref{sec:shift}).
   \item \textbf{Idea 1 (compression-aware CLBF):} tree storage formats chosen inside the
         cascade optimization, an exact cost model, and a component ablation (\S\ref{sec:idea1}).
-  \item \textbf{Idea 3 (shift robustness):} \textcolor{orange}{[Person A]} (\S\ref{sec:idea3}).
+  \item \textbf{Idea 3 (shift robustness):} randomized scheme and host prefixes on benign training URLs, evaluated on three frozen shift sets (\S\ref{sec:idea3}).
 \end{itemize}
 
 \section{Background}
@@ -156,15 +158,33 @@ from benign URLs in-distribution, and PhiUSIIL has both on every URL.}
 
 \textbf{Models.} GBDT (LightGBM \cite{lightgbm}, 2/13/56/280 trees, 31 leaves) on the 20
 lexical URL features used by PLBF and CLBF, and on 36 character statistics for words.
-Character CNN, GRU and a tiny transformer are trained on full data for 5 epochs.
-\todoA{Neural model architectures, training details and their accuracy per byte
-(\texttt{report/figures/phase3\_model\_quality.png} and the full-data training metadata).}
-Each model is stored in several formats: the library's \emph{native} format (LightGBM text,
-PyTorch state), a \emph{compact} binary (float64 trees; INT8 neural weights), Ruben's
-\emph{quantized} trees (integer thresholds, float16 leaves), and our q32/q16/q8 trees
-(\S\ref{sec:idea1}). Filters always score with the stored copy.
+All three neural models map up to 128 input characters to embeddings (printable ASCII,
+plus padding and an unknown token). The CNN uses 16-dimensional embeddings and eight
+width-3 convolution channels, followed by masked max pooling. The GRU uses the same
+embedding width and an eight-dimensional final hidden state. The tiny transformer uses
+32-dimensional embeddings, sinusoidal positions, one encoder layer with two attention heads
+and feed-forward width 32, and masked mean pooling. Each pooled representation feeds a
+linear layer with a sigmoid score.
 
-\textbf{Protocol.} Targets are $F\in\{0.1, 0.5, 1, 2, 5\}\%$ with 5 hash seeds. Thresholds,
+We train on all inserted keys and the training negatives, using five epochs of binary
+cross-entropy, Adam (learning rate $10^{-3}$), batches of 256 and training seed 0.
+On words, 610,105 examples per epoch took 313\,s for the CNN, 140\,s for the GRU and
+455\,s for the transformer in the cached development fits. The model-only ROC AUC on
+inserted keys versus 40,000 validation-holdout negatives was 0.804, 0.860 and 0.875,
+respectively, with compact storage. Positive examples were used for fitting, as they
+are the same fixed set the filter must represent.
+
+Neural native storage keeps the PyTorch weights. Compact storage quantizes each weight
+matrix to signed INT8 with its own scale and retains the one-dimensional parameters.
+For the CNN, GRU and transformer, this reduces 10,401/11,737/43,353 bytes to
+4,260/5,428/16,677 bytes, respectively, with an absolute AUC change under 0.0002
+on words. The GRU gains about 0.055 AUC over the CNN for 1,168 additional bytes, while
+the transformer gains about 0.015 over the GRU for 11,249 more bytes. What matters
+to a filter is the score distribution near its operating point and the total bytes,
+which also include the backup. GBDT uses native LightGBM text, compact float64 trees,
+or quantized trees (\S\ref{sec:idea1}). Filters always score with the restored copy.
+
+\textbf{Protocol.} Targets are $F\in\{0.1, 0.5, 1, 2, 5\}\%$ with 5 hash seeds. In the main benchmark, thresholds,
 partitions and cascades are tuned on the full validation split, and FPR is measured on the
 77,746 (URL) or 80,000 (words) test negatives and on every shift set, each opened once by
 a frozen configuration. Every model size and format is built; for each variant and target
@@ -176,7 +196,7 @@ at that configuration. Timing is single-core, per query, on the evaluation serve
 \section{Correctness and fidelity}
 \label{sec:correct}
 Three rules keep every filter free of false negatives, and the benchmark refuses any
-filter that misses a key (all 15,480 result rows have zero false negatives):
+filter that misses a key. All 1,000 new held-out evaluation rows for Idea~3 and neural words have zero false negatives:
 \begin{enumerate}\itemsep 2pt
   \item \textbf{Score with exactly the stored model.} Lossy formats (INT8 weights, q8 leaves)
         move scores, so each filter freezes the model in its storage format and scores only
@@ -306,8 +326,8 @@ CLBF, revised (round 2) & \textbf{146.6} & \textbf{102.6} & \textbf{83.1} & \tex
 \end{table}
 
 \textbf{The smallest filter is not the fastest} (Table~\ref{tab:family}). Neural models give
-28--43\% smaller filters than the best GBDT filter, but a GRU query costs about 2.3\,ms in
-PyTorch. The character CNN is the compromise: 73.6\,KB at 1\% at 150\us per query.
+28--43\% smaller filters than the best GBDT filter, but a GRU query costs about 2.3\,ms on the server. The character CNN is the compromise: 73.6\,KB at 1\%
+with 150\us per query.
 
 \begin{table}[ht]
 \centering
@@ -342,7 +362,7 @@ models of tens of trees affordable.
 \textbf{Words.} Gains are small (Table~\ref{tab:words}): the GBDT on character statistics
 reaches an AUC of only about 0.85, so learned filters save 11--26\%, and the basic LBF
 degenerates to a Bloom filter (its threshold is $+\infty$).
-\todoA{Neural models on words, if the run is in: do stronger models rescue this dataset?}
+
 
 \begin{table}[ht]
 \centering
@@ -363,11 +383,45 @@ CLBF (revised) & \textbf{589.4} & \textbf{434.5} & \textbf{367.7} & \textbf{301.
 \end{tabular}
 \end{table}
 
+\textbf{Neural words.} We used half the validation negatives to tune the filters and
+selected one architecture and format per filter and target by mean serialized memory,
+using the other half as the development holdout. The frozen configurations were then
+rebuilt using the full validation split and evaluated on words test and \texttt{markov4}
+with five hash seeds. Table~\ref{tab:neuralwords} gives all of the frozen comparisons.
+
+At the 1\% target, GRU--PLBF cuts memory by 20.2\% relative to Bloom and 3.8\% relative to
+the revised GBDT CLBF (353.9 vs.\ 367.7\,KB). At 0.1\%, it saves 13.5\% versus Bloom and
+2.3\% versus revised CLBF. The CNN basic LBF stores every key in its backup at both
+targets and adds model bytes to a Bloom-sized filter. The stronger transformer also
+does not make Ada-BF smaller than GBDT Ada-BF at either target.
+
+The smaller GRU--PLBF raises FPR to 2.861\% on order-4 Markov non-words at the 1\% target
+($2.86\times$ its measured test FPR). Transformer--Ada-BF degrades more
+($3.52\times$ at 1\%, $4.00\times$ at 0.1\%). The GRU sandwich trades some of PLBF's
+memory saving for early rejection. At the 1\% target its measured mean query time
+was 5.4\us versus 238.3\us for PLBF in the 300-query samples on arm64 macOS.
+
+\begin{table}[!ht]
+\centering
+\caption{Frozen words configurations. FPRs and memory are means over five hash seeds.
+The ratio is Markov FPR divided by test FPR. Test latency is the mean for seed 0.}
+\label{tab:neuralwords}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+Filter & Model & Target (\%) & KB & Test (\%) & Markov (\%) & Ratio & Query (\(\mu\)s)\\
+\midrule
+\PhaseSixWordsRows
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{Robustness under distribution shift}
 \label{sec:shift}
-Table~\ref{tab:shift} applies the filters chosen on the test distribution to the shift sets.
-The Bloom filter stays on target everywhere. On PhiUSIIL every learned filter accepts every
-query (FPR 100\%, about $95\times$ the 1\% target): the URLs carry the scheme and \texttt{www.}
+Table~\ref{tab:shift} applies the original benchmark filters to the shift sets.
+The Bloom filter stays on target everywhere. On PhiUSIIL every learned filter in that comparison accepts every
+query (FPR 100\%, $100\times$ the nominal 1\% target): the URLs carry the scheme and \texttt{www.}
 shortcut of Fig.~\ref{fig:artifacts}. On top sites and unseen domains the model family
 matters more than the filter: filters with neural models reach 1.6--3.7$\times$ their test FPR,
 filters with GBDT models 0.6--2.0$\times$. The memory saving of the neural models costs
@@ -503,12 +557,76 @@ Informative: the ablation locates CLBF's advantage in final regions and depth ch
 
 \section{Idea 3: distribution-shift robustness}
 \label{sec:idea3}
-\todoA{Method (e.g.\ training with randomized \texttt{http(s)://} and \texttt{www.} prefixes,
-and/or an online FPR monitor), how it was developed on validation-only shift proxies, the
-frozen final configuration, and its results against the baselines of
-Table~\ref{tab:shift}: shift FPR $\div$ test FPR, and the memory cost on the test
-distribution. Target from the plan: degrade about $1.3\times$ where the baselines reach
-$2$--$4\times$ (and $\sim100\times$ on PhiUSIIL).}
+The original URL benchmark shows a failure mode for learned filters. A prefix that is
+predictive on Kaggle can be common to benign queries from a new source. The augmentation operates on the training data. For each benign training URL, we choose uniformly among no scheme,
+\texttt{http://} and \texttt{https://}, and independently choose whether to prepend
+\texttt{www.}. We leave the rest of the URL, its label, the inserted keys and the number
+of training rows unchanged. A modified string that collides with a key, an original
+training or validation string, a potential validation proxy or another augmentation
+reverts to its original form. This changes 193,651 of 233,239 training negatives
+with 543 collision fallbacks (augmentation seed 20261118).
+
+\textbf{Development.} We compare compact 2- and 13-tree GBDTs with and without
+augmentation. We tune each filter on half the validation negatives. The development
+shift proxy rewrites the other half to \texttt{https://www.}, discarding unchanged,
+duplicate and split-overlapping strings. This gives 38,861 proxy URLs from 38,873
+validation-holdout negatives. At the 1\% target, the selected PLBF's proxy FPR falls
+from 83.64\% to 0.208\%, while its memory grows from 93.3 to 188.5\,KB. Selection uses only the original validation holdout.
+
+\textbf{Frozen evaluation.} We choose the smallest mean serialized memory on the
+original validation holdout separately by filter, target and treatment. At the
+three strictest targets, the frozen unaugmented model has 13 trees and the augmented
+model has two. At 2\% and 5\%, both use two trees. We calibrate on full, unchanged
+validation data, then evaluate the same built filters on test and on each of the
+three shift sets with five hash seeds. The local top-sites snapshot contains 99,017
+rows, one more than the server snapshot in the original benchmark. Table~\ref{tab:idea3}
+compares both treatments to Bloom on the same local data.
+
+\begin{table}[!ht]
+\centering
+\caption{Idea~3 on held-out URLs at the 1\% target. We report mean memory and FPR
+over five hash seeds. Ratios divide each mean shift FPR by the mean test FPR.}
+\label{tab:idea3}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+Filter & Training & KB & Test (\%) & PhiUSIIL (\%) & Phi. ratio & Top ratio & Unseen ratio\\
+\midrule
+\PhaseSixIdeaThreeRows
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Results.} At the 1\% target, all four unaugmented learned filters accept every
+PhiUSIIL query. All four augmented filters fall below 0.75\% on PhiUSIIL while
+remaining near 1\% on the original test split. PLBF drops from 100\% to 0.201\%
+on PhiUSIIL. For hash seed 0, its PhiUSIIL FPR moves from 100\% (95\% Wilson
+interval 99.997--100\%) to 0.203\% (0.181--0.229\%). The CSVs give per-seed
+Wilson intervals for each FPR; the seeds reuse the same queries.
+
+Augmented PLBF uses 187.8\,KB versus 92.8\,KB originally ($2.02\times$) and
+253.5\,KB for Bloom (26\% less). The stored model shrinks from 10,357 to 1,601
+bytes. The extra bytes go into the filter, consistent with a weaker ability to
+separate keys from ordinary negatives after removing the prefix shortcut.
+At the 1\% target, the sandwiched filter saves 17\% versus Bloom and has all three
+shift-to-test ratios below one. PLBF uses less memory. Its top-sites ratio
+rises from $1.77\times$ to $1.86\times$, and Ada-BF's rises from $1.11\times$
+to $2.56\times$. The augmentation meets the $1.3\times$ tolerance on PhiUSIIL
+and unseen domains; PLBF and Ada-BF miss it on top sites at every tested target.
+Across all five targets and four augmented filters, the PhiUSIIL FPR stays below
+the nominal target and memory remains below Bloom. At 0.1\%, unaugmented
+sandwiched LBF already rejects some PhiUSIIL queries (73.54\% FPR), but remains
+far above target. At 1\%, local mean test query times were 0.6\us (Bloom), 62.9\us
+(original PLBF) and 39.1\us (augmented PLBF), from 300 queries at hash seed 0.
+The full sweep is in \path{results/final_idea3_url.csv}.
+
+These are comparisons of complete validation-selected pipelines. At the strict
+targets, both the training inputs and tree count differ between treatments, so
+the final memory and FPR gaps do not isolate augmentation at fixed depth. The
+test covers three specific sources of URL shift and one augmentation seed.
+Tranco consists of bare popular hostnames, so balancing scheme and \texttt{www.}
+during fitting addresses only part of the distribution change.
 
 \section{Complexity and measured costs}
 \label{sec:complexity}
@@ -547,14 +665,14 @@ the optimizer's tree count, about 5.3\us per tree plus 43\us of feature extracti
 
 \section{Discussion and limitations}
 \begin{itemize}\itemsep 2pt
-  \item \textbf{FPR guarantees hold only in distribution.} No false negative occurred anywhere,
+  \item \textbf{FPR depends on the query distribution.} No false negative occurred anywhere,
         but every learned filter's FPR is an estimate from tuning negatives; under shift it
         can reach 100\% (\S\ref{sec:shift}).
   \item \textbf{Selection effect.} Choosing the smallest configuration among many favors those
         that were slightly lucky on the tuning data: the chosen filters land 2--8\% (relative)
         above target on test, while the median over all configurations is 1.00--1.03$\times$.
   \item \textbf{Timing} is Python on one server core; absolute times are not comparable with the
-        papers' C++ and neural inference is unoptimized PyTorch.
+        papers' C++ and neural scoring uses a NumPy forward pass. Phase~6 timings were collected separately on arm64 macOS.
   \item \textbf{Scope.} Two datasets, one model-training seed, and hash seeds only for variance.
 \end{itemize}
 
@@ -564,9 +682,10 @@ Under one protocol with real serialized memory, learned Bloom filters cut memory
 model's storage format decides whether a learned filter wins at all. The state-of-the-art
 CLBF is the best filter only among GBDT-based ones: compression-aware tree storage makes it so,
 but neural models with PLBF or Ada-BF are smaller still, and the ablation shows that CLBF's
-saving comes from final regions and depth choice. Learned filters, however, fail completely
-when queries change surface form, which motivates idea~3.
-\todoA{One or two sentences on idea 3's outcome.}
+saving comes from final regions and depth choice. Randomized benign URL prefixes during training prevent the
+PhiUSIIL collapse for the four filters evaluated in idea~3. At the 1\% target,
+augmented PLBF roughly doubles memory relative to its compact GBDT baseline
+and remains 26\% smaller than Bloom, with a residual FPR increase on top sites.
 Future work: lower-precision neural models chosen jointly with the filter (the transformer is
 15\% of a 0.1\% filter), and a C++ implementation for realistic query times.
 
@@ -579,6 +698,10 @@ Future work: lower-precision neural models chosen jointly with the filter (the t
         \path{scripts/run_round2.sh} (idea~1 round~2, gated on development results).
   \item Tables: \texttt{python -m lbf.eval.tables url} (or \texttt{words}), with
         \texttt{-{}-final} or \texttt{-{}-round2}. Figures: \texttt{python -m lbf.eval.plots}.
+  \item Idea~3 and neural words: \path{experiments/configs/final_idea3_url.yaml}
+        and \path{experiments/configs/final_neural_words.yaml}, run at commit \texttt{8839c54}.
+        Use \texttt{python -m lbf.eval.phase6} to check the saved CSVs and regenerate
+        the tables without opening held-out data. Phase~6 uses Python 3.12.13 on arm64 macOS.
   \item Authors' CLBF pipeline: \path{scripts/authors_clbf_docker.sh}.
   \item Code versions of the final runs: 39e8d1f (main benchmark), 083d05e (round 2).
 \end{itemize}
