@@ -53,7 +53,8 @@
       \item One interface; memory $=$ \texttt{len(to\_bytes())}, model included.
       \item Every filter scores with the \textbf{stored} model copy (lossy formats move scores).
       \item Keys near a threshold are stored on both sides; tied scores are kept off thresholds.
-      \item 211 tests, property tests included; \textbf{0 false negatives in 15,480 result rows}.
+      \item 213 tests passed, including property tests.
+            \textbf{0 false negatives in 15,300 held-out result rows}.
     \end{itemize}
     \column{0.45\textwidth}
     \textbf{Fidelity}
@@ -124,13 +125,14 @@
     \column{0.42\textwidth}
     \begin{itemize}
       \item Neural models: 28--43\% smaller filters than GBDT.
-      \item But PyTorch inference is slow: the GRU is $20\times$ a GBDT.
+      \item But the GRU is slow: about $20\times$ the GBDT query time.
       \item The CNN is the compromise.
       \item \textbf{CLBF cannot use neural models} (it needs per-tree scores).
     \end{itemize}
   \end{columns}
   \medskip
-  \todoA{Neural model design and accuracy per byte (one slide, if needed).}
+  {\small \textbf{Words at the 1\% target:} GRU--PLBF uses 353.9\,KB (Bloom: 443.5\,KB).
+  Its FPR rises from 1.000\% to 2.861\% on order-4 Markov non-words.\par}
 \end{frame}
 
 \begin{frame}{The storage format decides whether a learned filter wins}
@@ -140,7 +142,7 @@
   the Bloom filter. Compact and quantized formats keep tens of trees affordable.}
 \end{frame}
 
-\begin{frame}{Robustness: every learned filter breaks under shift}
+\begin{frame}{Robustness of the original filters}
   \small
   \begin{tabular}{@{}llrrr@{}}
     \toprule
@@ -154,10 +156,10 @@
     \bottomrule
   \end{tabular}\\[6pt]
   \begin{itemize}
-    \item Shift FPR $\div$ test FPR. On PhiUSIIL every learned filter accepts \emph{every} query:
+    \item Shift FPR $\div$ test FPR. On PhiUSIIL the learned filters shown accept \emph{every} query:
           the scheme/\texttt{www.} shortcut.
-    \item Neural models degrade more than GBDT: their memory saving costs robustness.
-    \item Words: order-4 Markov non-words raise FPR $2.2$--$2.4\times$.
+    \item On top sites and unseen domains, the neural filters shown degrade more than GBDT filters.
+    \item Words: order-4 Markov non-words raise FPR $2.2$--$2.4\times$ for the original GBDT filters.
   \end{itemize}
 \end{frame}
 
@@ -239,9 +241,25 @@
 \end{frame}
 
 \begin{frame}{Idea 3: distribution-shift robustness}
-  \todoA{Method, validation-only development, frozen final run, and results against the
-  baselines on slide 9 (target: degrade about $1.3\times$ where the baselines reach $2$--$4\times$,
-  and $\sim100\times$ on PhiUSIIL).}
+  Randomize the scheme and \texttt{www.} on benign training URLs.
+
+  \medskip
+  \small
+  \textbf{Held-out URLs, 1\% target}\\[4pt]
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    Filter & Memory & Test FPR & PhiUSIIL FPR & Top sites $\div$ test\\
+    \midrule
+    Bloom filter & 253.5\,KB & 1.004\% & 1.007\% & 1.01$\times$\\
+    Original GBDT--PLBF & 92.8\,KB & 0.976\% & 100\% & 1.77$\times$\\
+    Augmented GBDT--PLBF & 187.8\,KB & 1.002\% & \textbf{0.201\%} & 1.86$\times$\\
+    \bottomrule
+  \end{tabular}
+  \medskip
+  \begin{itemize}
+    \item Augmented PLBF uses twice the original memory and still saves \textbf{26\%} vs Bloom.
+    \item Top-sites FPR still exceeds the $1.3\times$ goal.
+  \end{itemize}
 \end{frame}
 
 \begin{frame}{Conclusions}
@@ -251,8 +269,8 @@
     \item The model's \textbf{storage format} decides whether a learned filter wins at all.
     \item The state-of-the-art \textbf{CLBF is best only among GBDT-based filters} (after idea 1);
           neural PLBF/Ada-BF are smaller, and CLBF's saving comes from final regions and depth choice.
-    \item Learned filters \textbf{fail completely} when queries change surface form.
-          \textcolor{orange}{[Person A: idea 3's outcome.]}
+    \item \textbf{Prefix augmentation} prevented the PhiUSIIL failure for the filters we tested.
+          Top-sites FPR still rose for PLBF and Ada-BF.
   \end{itemize}
   \medskip
   {\small Code, data pipeline, configs and every result:
