@@ -46,6 +46,22 @@
   \end{enumerate}
 \end{frame}
 
+\begin{frame}{Our contributions}
+  \begin{enumerate}
+    \item \textbf{A shift-aware benchmark.} Six filters, GBDT and neural models in four storage
+          formats, real serialized bytes, five seeds, four shift sets, test set opened once.
+    \item \textbf{Reproduction, and a fix.} Fast PLBF and the authors' C++ CLBF reproduced.
+          We found and fixed a flaw in CLBF's optimizer that can make it accept every query.
+    \item \textbf{Idea 1, compression-aware CLBF} (Ahmed): exact quantized tree formats, tree
+          storage chosen inside the cascade optimizer, and an exact cost model with compact
+          filter storage.\\
+          $\Rightarrow$ \textbf{CLBF 14--16\% smaller than the original} at every target.
+    \item \textbf{Idea 3, shift-robust training} (Ruben): random \texttt{http(s)://} and
+          \texttt{www.} prefixes on benign training URLs.\\
+          $\Rightarrow$ FPR on 2024 legitimate URLs \textbf{100\% $\to$ 0.2\%} (PLBF, 1\% target).
+  \end{enumerate}
+\end{frame}
+
 \begin{frame}{Six filters, one library, zero false negatives}
   \begin{columns}[T]
     \column{0.52\textwidth}
@@ -260,6 +276,27 @@
     \item Augmented PLBF uses twice the original memory and still saves \textbf{26\%} vs Bloom.
     \item Top-sites FPR still exceeds the $1.3\times$ goal.
   \end{itemize}
+\end{frame}
+
+\begin{frame}{What our changes bought}
+  \textbf{Idea 1: our CLBF vs the original CLBF} (URL test set, total memory in KB, 5 seeds)\\[4pt]
+  \small
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{@{}lrrrrr@{}}
+    \toprule
+    Target FPR & 0.1\% & 0.5\% & 1\% & 2\% & 5\%\\
+    \midrule
+    Original CLBF, LightGBM format & 174.1 & 120.7 & 97.8 & 76.4 & 53.0\\
+    Original CLBF, compact model & 163.5 & 110.8 & 90.7 & 70.4 & 47.1\\
+    \textbf{Our CLBF (idea 1)} & \textbf{146.6} & \textbf{102.6} & \textbf{83.1} & \textbf{65.6} & \textbf{45.5}\\
+    \midrule
+    vs LightGBM format & $-15.8\%$ & $-15.0\%$ & $-15.1\%$ & $-14.1\%$ & $-14.2\%$\\
+    vs compact model & $-10.3\%$ & $-7.4\%$ & $-8.4\%$ & $-6.9\%$ & $-3.3\%$\\
+    \bottomrule
+  \end{tabular}\\[8pt]
+  \normalsize
+  \textbf{Idea 3: shift-robust training} (PLBF, 1\% target): FPR on 2024 legitimate URLs
+  \textbf{100\% $\to$ 0.2\%}, for $2\times$ the memory, still 26\% below a Bloom filter.
 \end{frame}
 
 \begin{frame}{Conclusions}
