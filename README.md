@@ -134,6 +134,24 @@ python experiments/phase0_fastplbf/reproduce_fig12.py
 python experiments/phase0_fastplbf/smoothing_ablation.py
 ```
 
+## Demo
+
+An interactive Streamlit app shows the project live:
+- **Check a URL:** type any URL and see each filter's answer, the model score, how the answer was reached (score
+  region, CLBF stage path, trees evaluated) and the query time.
+- **Memory vs false positives:** memory of every filter, model vs filter bytes, at each target rate.
+- **Distribution shift (idea 3):** the `https://www.` failure, and the fix from prefix-augmented training.
+- **Inside CLBF (idea 1):** the cascade plan, the tree storage formats, and the memory-vs-speed trade-off.
+
+```bash
+pip install -e ".[demo]"
+python -m lbf.demo.build        # once, about 5 minutes: builds the demo filters into demo/artifacts/
+streamlit run demo/app.py       # opens http://localhost:8501
+```
+
+The prebuilt filters are committed in `demo/artifacts/`, so the app also runs without the dataset. Answers are
+then only checked against ground truth for the bundled example URLs. The demo uses validation data only.
+
 ## Repository layout
 
 ```
@@ -239,9 +257,26 @@ Optional distillation is deferred; no test or shift queries are used for this pi
 ## Team
 
 Two-person project, with roles following the project plan:
-- Person A: data and models.
-- Person B: filters and optimization.
-- Both: evaluation and writing.
+- **Ruben Ispiryan (Person A): data and models.** Dataset and model work in Phases 2–3, the
+  GBDT and neural models, compact and quantized model storage, full-data training, lazy
+  queries, the Milestone 1 analysis, idea 3 (prefix-augmented model) and the neural words model.
+- **Ahmed Elgazwy (Person B): filters and optimization.** Project setup, the initial data
+  pipeline, the Fast PLBF reproduction, the filter library and optimizers (including the CLBF
+  port and the water-fill fix), the benchmark harness and protocol, the authors' CLBF
+  reproduction, the final benchmark, idea 1 (compression-aware CLBF) and the demo app.
+- **Both:** evaluation, the report, the slides and the presentation.
+
+## AI assistance
+
+We used Anthropic's Claude, through Claude Code, as a programming and writing assistant. We
+reviewed, tested and take responsibility for all code and text; every result comes from code
+in this repository and is checked by its tests. Commits written with its help are marked
+`Co-Authored-By: Claude`. Details are in Section 13 of the [final report](report/final.pdf).
+
+## License
+
+Our code is released under the [MIT License](LICENSE). Third-party code and datasets keep their
+own licenses, listed below.
 
 ## Data and third-party code
 
