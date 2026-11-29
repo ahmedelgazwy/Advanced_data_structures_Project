@@ -1,0 +1,201 @@
+# Frozen 2026-11-19 from the validation-only Idea 3 development run.
+# Each baseline and augmented filter/target uses the compact GBDT selected by
+# best_per_target on original val_holdout mean serialized memory; the URL
+# HTTPS+www proxy was not used for model or memory selection. Calibration uses
+# the full validation split. Run this config once for test + all shifts; do not
+# change any selected setting in response to held-out results.
+name: final_idea3_url
+dataset: url
+eval:
+  split: test
+  shifted: all
+seeds:
+- 0
+- 1
+- 2
+- 3
+- 4
+timing:
+  n_queries: 300
+  repeats: 1
+  seeds:
+  - 0
+runs:
+- variant: bloom
+  grid:
+    fpr:
+    - 0.001
+    - 0.005
+    - 0.01
+    - 0.02
+    - 0.05
+- variant: adabf
+  grid:
+    fpr:
+    - 0.001
+    - 0.005
+    - 0.01
+  model:
+    family: gbdt
+    format: compact
+    params:
+      n_estimators: 13
+    seed: 0
+- variant: adabf
+  grid:
+    fpr:
+    - 0.001
+    - 0.005
+    - 0.01
+    - 0.02
+    - 0.05
+  model:
+    family: gbdt
+    format: compact
+    params:
+      n_estimators: 2
+    seed: 0
+    training_augmentation:
+      method: url_surface_v1
+      seed: 20261118
+- variant: adabf
+  grid:
+    fpr:
+    - 0.02
+    - 0.05
+  model:
+    family: gbdt
+    format: compact
+    params:
+      n_estimators: 2
+    seed: 0
+- variant: lbf
+  grid:
+    fpr:
+    - 0.001
+    - 0.005
+    - 0.01
+  model:
+    family: gbdt
+    format: compact
+    params:
+      n_estimators: 13
+    seed: 0
+- variant: lbf
+  grid:
+    fpr:
+    - 0.001
+    - 0.005
+    - 0.01
+    - 0.02
+    - 0.05
+  model:
+    family: gbdt
+    format: compact
+    params:
+      n_estimators: 2
+    seed: 0
+    training_augmentation:
+      method: url_surface_v1
+      seed: 20261118
+- variant: lbf
+  grid:
+    fpr:
+    - 0.02
+    - 0.05
+  model:
+    family: gbdt
+    format: compact
+    params:
+      n_estimators: 2
+    seed: 0
+- variant: plbf
+  grid:
+    fpr:
+    - 0.001
+    - 0.005
+    - 0.01
+  model:
+    family: gbdt
+    format: compact
+    params:
+      n_estimators: 13
+    seed: 0
+  params:
+    segments: 1000
+    regions: 5
+- variant: plbf
+  grid:
+    fpr:
+    - 0.001
+    - 0.005
+    - 0.01
+    - 0.02
+    - 0.05
+  model:
+    family: gbdt
+    format: compact
+    params:
+      n_estimators: 2
+    seed: 0
+    training_augmentation:
+      method: url_surface_v1
+      seed: 20261118
+  params:
+    segments: 1000
+    regions: 5
+- variant: plbf
+  grid:
+    fpr:
+    - 0.02
+    - 0.05
+  model:
+    family: gbdt
+    format: compact
+    params:
+      n_estimators: 2
+    seed: 0
+  params:
+    segments: 1000
+    regions: 5
+- variant: sandwiched
+  grid:
+    fpr:
+    - 0.001
+    - 0.005
+    - 0.01
+  model:
+    family: gbdt
+    format: compact
+    params:
+      n_estimators: 13
+    seed: 0
+- variant: sandwiched
+  grid:
+    fpr:
+    - 0.001
+    - 0.005
+    - 0.01
+    - 0.02
+    - 0.05
+  model:
+    family: gbdt
+    format: compact
+    params:
+      n_estimators: 2
+    seed: 0
+    training_augmentation:
+      method: url_surface_v1
+      seed: 20261118
+- variant: sandwiched
+  grid:
+    fpr:
+    - 0.02
+    - 0.05
+  model:
+    family: gbdt
+    format: compact
+    params:
+      n_estimators: 2
+    seed: 0
+output: results/final_idea3_url.csv

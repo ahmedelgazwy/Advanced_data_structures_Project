@@ -1,0 +1,280 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme{default}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+\definecolor{ink}{HTML}{14181E}
+\definecolor{accent}{HTML}{2A78D6}
+\definecolor{todoA}{HTML}{FDF1DC}
+\setbeamercolor{frametitle}{fg=accent}
+\setbeamercolor{title}{fg=accent}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{normal text}{fg=ink}
+\usepackage{booktabs}
+\usepackage{xspace}
+\graphicspath{{figures/}}
+\newcommand{\us}{\,$\mu$s\xspace}
+\newcommand{\todoA}[1]{\fcolorbox{orange}{todoA}{\parbox{0.9\linewidth}{\small\textbf{[Person A (Ruben)]}\enspace #1}}}
+
+\title{Learned Bloom Filters}
+\subtitle{Reproduction, a shift-aware benchmark, and compression-aware cascades}
+\author{Ruben Ispiryan \and Ahmed Elgazwy}
+\institute{COSC 520 --- Advanced Algorithms}
+\date{November 2026}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{The problem: membership with less memory}
+  \begin{itemize}
+    \item A \textbf{Bloom filter} answers ``is $x$ in the set?'': no false negatives,
+          false-positive rate (FPR) $\varepsilon$, about $1.44\log_2(1/\varepsilon)$ bits per key.
+    \item A \textbf{learned Bloom filter} puts a classifier in front: high scores are accepted,
+          and a smaller backup filter stores only the keys the model misses.
+    \item Five designs refine this: basic LBF, sandwiched LBF, Ada-BF, PLBF (Fast PLBF), and
+          the cascaded \textbf{CLBF}, which also chooses how many boosting trees to keep.
+  \end{itemize}
+  \medskip
+  \textbf{Our questions}
+  \begin{enumerate}
+    \item Do the published gains reproduce under one protocol?
+    \item How much does the model's storage format matter?
+    \item How robust are learned filters when the queries change?
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Six filters, one library, zero false negatives}
+  \begin{columns}[T]
+    \column{0.52\textwidth}
+    \begin{itemize}
+      \item One interface; memory $=$ \texttt{len(to\_bytes())}, model included.
+      \item Every filter scores with the \textbf{stored} model copy (lossy formats move scores).
+      \item Keys near a threshold are stored on both sides; tied scores are kept off thresholds.
+      \item 213 tests passed, including property tests.
+            \textbf{0 false negatives in 15,300 held-out result rows}.
+    \end{itemize}
+    \column{0.45\textwidth}
+    \textbf{Fidelity}
+    \begin{itemize}
+      \item PLBF reproduces the authors' Fast PLBF \emph{exactly}, $20\times$ faster.
+      \item CLBF is a port of the authors' C++ optimizer. The port found a normalization flaw
+            that can make the reference accept every query; we fixed it.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Data and protocol}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \begin{itemize}
+      \item \textbf{URLs:} 211,577 malicious keys; benign URLs split 60/20/20.
+      \item \textbf{Words:} 370,105 words vs generated non-words.
+      \item \textbf{Shift sets:} unseen domains, top sites, 2024 legitimate URLs (PhiUSIIL);
+            order-4 Markov non-words.
+      \item Tune on validation; test set and shift sets opened \textbf{once}; 5 seeds.
+      \item Per target, report the \textbf{smallest} configuration (memory is known at build time).
+    \end{itemize}
+    \column{0.5\textwidth}
+    \includegraphics[width=\linewidth]{phase2_url_artifacts.png}\\[2pt]
+    {\footnotesize A shortcut: malicious URLs usually carry a scheme and \texttt{www.};
+    PhiUSIIL has both on every URL.}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Reproduction: the authors' CLBF pipeline vs ours}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \includegraphics[width=\linewidth]{phase5_authors_comparison.png}
+    \column{0.43\textwidth}
+    \begin{itemize}
+      \item Their C++ pipeline, run in Docker on the same URL file.
+      \item \textbf{Our CLBF: 1--12\% fewer bits per key} at every target (6.62 vs 6.71 at 0.1\%).
+      \item Their PLBF carries a full 100-round model; with a model-size choice PLBF is within
+            2--4\% of CLBF.
+      \item Fast PLBF Fig.~12(a) also reproduced with the authors' code.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Main result: 71--84\% less memory than a Bloom filter}
+  \centering
+  \includegraphics[width=0.92\linewidth]{final_url.png}\\
+  {\small URL test set, smallest configuration per target. At 1\% FPR: Bloom 253.5\,KB
+  (9.59 bits/key), PLBF with a small GRU \textbf{56.3\,KB (2.13 bits/key)}.}
+\end{frame}
+
+\begin{frame}{The smallest filter is not the fastest}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \small
+    \begin{tabular}{@{}lrrr@{}}
+      \toprule
+      PLBF with & 0.1\% & 1\% & Query\\
+      \midrule
+      GBDT & 152.5 & 84.9 & 118\us\\
+      Character CNN & 163.1 & 73.6 & 150\us\\
+      Tiny transformer & \textbf{111.6} & 58.4 & 387\us\\
+      Character GRU & 144.4 & \textbf{56.3} & 2,336\us\\
+      \emph{Bloom filter} & \emph{380.3} & \emph{253.5} & \emph{1\us}\\
+      \bottomrule
+    \end{tabular}\\[4pt]
+    {\footnotesize KB at target; query time per query on the server.}
+    \column{0.42\textwidth}
+    \begin{itemize}
+      \item Neural models: 28--43\% smaller filters than GBDT.
+      \item But the GRU is slow: about $20\times$ the GBDT query time.
+      \item The CNN is the compromise.
+      \item \textbf{CLBF cannot use neural models} (it needs per-tree scores).
+    \end{itemize}
+  \end{columns}
+  \medskip
+  {\small \textbf{Words at the 1\% target:} GRU--PLBF uses 353.9\,KB (Bloom: 443.5\,KB).
+  Its FPR rises from 1.000\% to 2.861\% on order-4 Markov non-words.\par}
+\end{frame}
+
+\begin{frame}{The storage format decides whether a learned filter wins}
+  \centering
+  \includegraphics[width=\linewidth]{phase4_url_model_format.png}\\
+  {\small A 280-tree model is 1\,MB as LightGBM text: every native 280-tree filter loses to
+  the Bloom filter. Compact and quantized formats keep tens of trees affordable.}
+\end{frame}
+
+\begin{frame}{Robustness of the original filters}
+  \small
+  \begin{tabular}{@{}llrrr@{}}
+    \toprule
+    Filter (1\% target) & Model & PhiUSIIL 2024 & Top sites & Unseen domains\\
+    \midrule
+    Bloom filter & -- & 1.00$\times$ & 1.01$\times$ & 0.98$\times$\\
+    PLBF & GRU & \textbf{FPR 100\%} & 3.22$\times$ & 2.00$\times$\\
+    Ada-BF & GRU & \textbf{FPR 100\%} & 3.70$\times$ & 1.99$\times$\\
+    PLBF & GBDT & \textbf{FPR 100\%} & 1.77$\times$ & 0.79$\times$\\
+    CLBF (revised) & GBDT & \textbf{FPR 100\%} & 1.99$\times$ & 0.76$\times$\\
+    \bottomrule
+  \end{tabular}\\[6pt]
+  \begin{itemize}
+    \item Shift FPR $\div$ test FPR. On PhiUSIIL the learned filters shown accept \emph{every} query:
+          the scheme/\texttt{www.} shortcut.
+    \item On top sites and unseen domains, the neural filters shown degrade more than GBDT filters.
+    \item Words: order-4 Markov non-words raise FPR $2.2$--$2.4\times$ for the original GBDT filters.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Idea 1: compression-aware CLBF}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \small
+    \begin{tabular}{@{}lr@{}}
+      \toprule
+      56-tree URL model & Bytes\\
+      \midrule
+      native (LightGBM text) & 199,979\\
+      compact (float64) & 44,585\\
+      quantized (Ruben) & 15,801\\
+      q16 (ours, same scores) & \textbf{11,995}\\
+      q8 (ours) & \textbf{10,483}\\
+      \bottomrule
+    \end{tabular}
+    \column{0.48\textwidth}
+    \begin{itemize}
+      \item Thresholds stay \textbf{exact}: integer for whole-number features, rounded down
+            to float32 otherwise; only leaves lose precision.
+      \item The CLBF DP picks each tree's format (\texttt{auto}).
+      \item Result: 2--8\% smaller than compact trees, but \texttt{auto} \textbf{always picked
+            uniform q8}: per-tree choice never helped.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Round 2: an exact cost model makes CLBF the best GBDT filter}
+  \begin{itemize}
+    \item Deep q8 cascades were built up to \textbf{4.7\% over plan}: every stored filter had a
+          36-byte header the optimizer ignored.
+    \item Fix: compact filter framing (1 or 6 bytes) and fixed costs in the DP $\Rightarrow$
+          plan $=$ built size within \textbf{0.1\%}.
+  \end{itemize}
+  \small
+  \begin{center}
+  \begin{tabular}{@{}lrrrrr@{}}
+    \toprule
+    URL test, GBDT only, KB & 0.1\% & 0.5\% & 1\% & 2\% & 5\%\\
+    \midrule
+    PLBF & 152.5 & 103.9 & 84.9 & 66.5 & 45.8\\
+    Ada-BF & 150.7 & 105.1 & 87.1 & 68.5 & 46.6\\
+    CLBF, round 1 & 151.5 & 104.4 & 84.5 & 66.8 & 46.0\\
+    CLBF, round 2 & \textbf{146.6} & \textbf{102.6} & \textbf{83.1} & \textbf{65.6} & \textbf{45.5}\\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  The saving comes from the framing; the smarter objective changes no decision.
+\end{frame}
+
+\begin{frame}{Ablation: what CLBF's memory consists of}
+  \centering
+  \includegraphics[width=\linewidth]{round2_clbf_ablation.png}\\
+  {\small Final regions and depth choice carry CLBF's saving. At $\lambda=1$ its trunk
+  (early-reject) filters are never used: CLBF is ``PLBF on a chosen prefix, with branch exits''.}
+\end{frame}
+
+\begin{frame}{Trunk filters buy speed: use $\lambda=0.999$}
+  \small
+  \begin{center}
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    Revised CLBF, 0.1\% target, test & $\lambda=0.99$ & $\lambda=0.999$ & $\lambda=1$\\
+    \midrule
+    URL: KB & 159.8 & 155.5 & 146.6\\
+    URL: trees per negative / reject & 2.0 / 55\us & 4.3 / 62\us & 46 / 268\us\\
+    Words: KB & 589.6 & \textbf{589.4} & 589.4\\
+    Words: trees per negative / reject & 0.02 / 1.6\us & \textbf{0.05 / 1.6\us} & 11.8 / 78\us\\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item Words: identical memory, \textbf{$48\times$ faster rejection}. $\lambda=1$ refuses a
+          nearly free early filter.
+    \item URLs: $+6\%$ memory for $4.3\times$ faster rejection.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Idea 3: distribution-shift robustness}
+  Randomize the scheme and \texttt{www.} on benign training URLs.
+
+  \medskip
+  \small
+  \textbf{Held-out URLs, 1\% target}\\[4pt]
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    Filter & Memory & Test FPR & PhiUSIIL FPR & Top sites $\div$ test\\
+    \midrule
+    Bloom filter & 253.5\,KB & 1.004\% & 1.007\% & 1.01$\times$\\
+    Original GBDT--PLBF & 92.8\,KB & 0.976\% & 100\% & 1.77$\times$\\
+    Augmented GBDT--PLBF & 187.8\,KB & 1.002\% & \textbf{0.201\%} & 1.86$\times$\\
+    \bottomrule
+  \end{tabular}
+  \medskip
+  \begin{itemize}
+    \item Augmented PLBF uses twice the original memory and still saves \textbf{26\%} vs Bloom.
+    \item Top-sites FPR still exceeds the $1.3\times$ goal.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Conclusions}
+  \begin{itemize}
+    \item Under one protocol with real serialized memory, learned filters cut memory by
+          \textbf{71--84\%} on malicious URLs; our implementation matches or beats the published code.
+    \item The model's \textbf{storage format} decides whether a learned filter wins at all.
+    \item The state-of-the-art \textbf{CLBF is best only among GBDT-based filters} (after idea 1);
+          neural PLBF/Ada-BF are smaller, and CLBF's saving comes from final regions and depth choice.
+    \item \textbf{Prefix augmentation} prevented the PhiUSIIL failure for the filters we tested.
+          Top-sites FPR still rose for PLBF and Ada-BF.
+  \end{itemize}
+  \medskip
+  {\small Code, data pipeline, configs and every result:
+  \url{https://github.com/ahmedelgazwy/Advanced_data_structures_Project}}
+\end{frame}
+
+\end{document}
