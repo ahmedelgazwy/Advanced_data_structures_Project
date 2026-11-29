@@ -34,15 +34,15 @@ time, and robustness when the query distribution shifts.
 | 0 | Setup, reading, upstream baselines | ✅ Done: paper protocols documented; Fast PLBF Fig. 12(a) reproduced with the authors' code |
 | 1 | Classic Bloom filter + measurement | ✅ Done: filter, metrics, benchmark runner, property tests |
 | 2 | Data pipeline | ✅ Done: URL dataset + 3 shift sets, words dataset + 1 shift set, guarded test split |
-| 3 | Classifiers (GBDT, char CNN/GRU, tiny transformer, compression) | Person A implemented; train/validation CPU pilot, native/compact sizes and pruning diagnostics available |
-| 4 | LBF variants (basic, sandwiched, Ada-BF, PLBF, CLBF) | Person B implemented: all five variants with zero-false-negative property tests; PLBF matches the authors' Fast PLBF exactly; CLBF ported from the authors' C++ (see [docs/filters.md](docs/filters.md)) |
+| 3 | Classifiers (GBDT, char CNN/GRU, tiny transformer, compression) | ✅ Done (Person A): GBDT, character CNN/GRU and tiny transformer, full-data training, native/compact/quantized storage |
+| 4 | LBF variants (basic, sandwiched, Ada-BF, PLBF, CLBF) | ✅ Done (Person B): all five variants with zero-false-negative property tests; PLBF matches the authors' Fast PLBF exactly; CLBF ported from the authors' C++ (see [docs/filters.md](docs/filters.md)) |
 | 5 | Reproduction + main benchmark grid | ✅ Done: authors' CLBF C++ reproduced (ours 1–12% fewer bits/key); final test benchmark on URLs and words, 5 seeds, all shift sets (see [docs/phase5_report.md](docs/phase5_report.md)) |
-| 6 | Novel contributions (compression-aware optimization, shift robustness) | Idea 1 ✅ done (Person B): quantized tree formats, compact framing and an exact cost model make CLBF the smallest GBDT filter on URLs (146.6 KB at 0.1%); per-tree formats never helped; ablation shows final regions and depth choice drive CLBF's saving. Idea 3 (shift robustness, Person A) in progress; baselines in [docs/phase5_report.md](docs/phase5_report.md) |
-| 7 | Analysis and write-up | Planned |
+| 6 | Novel contributions (compression-aware optimization, shift robustness) | Idea 1 ✅ done (Person B): quantized tree formats, compact framing and an exact cost model make CLBF the smallest GBDT filter on URLs (146.6 KB at 0.1%); per-tree formats never helped; ablation shows final regions and depth choice drive CLBF's saving. Idea 3 ✅ done (Person A): randomizing `http(s)://` and `www.` on benign training URLs cuts PLBF's PhiUSIIL FPR from 100% to 0.2% at 1%, for about 2× memory (still 26% below Bloom); see [docs/phase6_results.md](docs/phase6_results.md) |
+| 7 | Analysis and write-up | ✅ Done: final report [report/final.pdf](report/final.pdf) (14 pages, complexity analysis and guarantees included) and slides [report/slides.pdf](report/slides.pdf) |
 
-Detailed results and next steps: **[docs/phase0-2_report.md](docs/phase0-2_report.md)**.
+**Final report: [report/final.pdf](report/final.pdf). Slides: [report/slides.pdf](report/slides.pdf).** Phase reports: [docs/phase0-2_report.md](docs/phase0-2_report.md), [docs/phase4_report.md](docs/phase4_report.md), [docs/phase5_report.md](docs/phase5_report.md), [docs/phase6_results.md](docs/phase6_results.md).
 
-## Results so far
+## Results
 
 **Classic Bloom filter: the frontier every learned filter must beat.** For 211,577 malicious-URL
 keys, memory sits exactly on the theoretical bound. The measured FPR matches the target on the
@@ -82,7 +82,8 @@ in its native format instead of the compact one can erase the gain entirely. Det
 - **Robustness:** on 2024 legitimate URLs written `https://www.…` (PhiUSIIL), every learned
   filter accepts every query, while the Bloom filter stays on target.
 - **Idea 1:** letting CLBF choose its tree format saves 2–8% against compact storage; with compact filter framing (round 2) CLBF becomes the smallest GBDT-based filter on URLs, by 0.7–2.7%.
-- **English words:** learned filters save only 11–26%, because the model is weak.
+- **Idea 3 (shift robustness):** randomizing the scheme and `www.` on benign training URLs removes the shortcut. At 1%, augmented PLBF's FPR on 2024 legitimate URLs (PhiUSIIL) drops from 100% to 0.2%, using 187.8 KB against 92.8 KB unaugmented and 253.5 KB for a Bloom filter. On top sites PLBF and Ada-BF still reach 1.9–2.6× their test FPR.
+- **English words:** learned filters save only 11–26% with GBDT and up to 20% with a GRU (AUC at most 0.875): the models are weak on this data.
 
 Details: [docs/phase5_report.md](docs/phase5_report.md).
 
