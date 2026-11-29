@@ -134,6 +134,24 @@ python experiments/phase0_fastplbf/reproduce_fig12.py
 python experiments/phase0_fastplbf/smoothing_ablation.py
 ```
 
+## Demo
+
+An interactive Streamlit app shows the project live:
+- **Check a URL:** type any URL and see each filter's answer, the model score, how the answer was reached (score
+  region, CLBF stage path, trees evaluated) and the query time.
+- **Memory vs false positives:** memory of every filter, model vs filter bytes, at each target rate.
+- **Distribution shift (idea 3):** the `https://www.` failure, and the fix from prefix-augmented training.
+- **Inside CLBF (idea 1):** the cascade plan, the tree storage formats, and the memory-vs-speed trade-off.
+
+```bash
+pip install -e ".[demo]"
+python -m lbf.demo.build        # once, about 5 minutes: builds the demo filters into demo/artifacts/
+streamlit run demo/app.py       # opens http://localhost:8501
+```
+
+The prebuilt filters are committed in `demo/artifacts/`, so the app also runs without the dataset. Answers are
+then only checked against ground truth for the bundled example URLs. The demo uses validation data only.
+
 ## Repository layout
 
 ```

@@ -1,0 +1,2705 @@
+{
+ "built": "2026-11-28T19:04:18",
+ "code_version": "0.1.0+af53d67.dirty",
+ "dataset": "url",
+ "n_keys": 211577,
+ "n_tune": 38873,
+ "n_val_holdout": 38873,
+ "n_proxy": 38861,
+ "proxy": {
+  "method": "https_www_from_validation_holdout_v1",
+  "source_rows": 38873,
+  "proxy_rows": 38861,
+  "unchanged": 0,
+  "split_collisions": 0,
+  "duplicate_proxies": 12
+ },
+ "single_model": {
+  "family": "gbdt",
+  "seed": 0,
+  "params": {
+   "n_estimators": 13
+  },
+  "format": "q8"
+ },
+ "clbf_model": {
+  "family": "gbdt",
+  "seed": 0,
+  "params": {
+   "n_estimators": 280
+  },
+  "format": "q8"
+ },
+ "clbf_model_format_bytes": {
+  "native": 976215,
+  "compact": 222889,
+  "quantized": 79269,
+  "q16": 68331,
+  "q8": 60771
+ },
+ "filters": [
+  {
+   "id": "bloom_0.001",
+   "variant": "bloom",
+   "name": "Bloom filter",
+   "target_fpr": 0.001,
+   "memory_bytes": 380278,
+   "model_bytes": 0,
+   "bits_per_key": 14.378802988982734,
+   "val_fpr": 0.0010547166413706172,
+   "proxy_fpr": 0.0010293095905921103,
+   "build_s": 0.15,
+   "model": null,
+   "describe": {
+    "m_bits": 3041967,
+    "k": 10,
+    "mode": "normal",
+    "expected_fpr": 0.0010000245729346506
+   }
+  },
+  {
+   "id": "bloom_0.005",
+   "variant": "bloom",
+   "name": "Bloom filter",
+   "target_fpr": 0.005,
+   "memory_bytes": 291685,
+   "model_bytes": 0,
+   "bits_per_key": 11.028987082716931,
+   "val_fpr": 0.005530831168162992,
+   "proxy_fpr": 0.0049921515143717355,
+   "build_s": 0.15,
+   "model": null,
+   "describe": {
+    "m_bits": 2333219,
+    "k": 8,
+    "mode": "normal",
+    "expected_fpr": 0.005017120412336889
+   }
+  },
+  {
+   "id": "bloom_0.01",
+   "variant": "bloom",
+   "name": "Bloom filter",
+   "target_fpr": 0.01,
+   "memory_bytes": 253530,
+   "model_bytes": 0,
+   "bits_per_key": 9.58629718731242,
+   "val_fpr": 0.010289918452396265,
+   "proxy_fpr": 0.010473225084274724,
+   "build_s": 0.15,
+   "model": null,
+   "describe": {
+    "m_bits": 2027978,
+    "k": 7,
+    "mode": "normal",
+    "expected_fpr": 0.010039215218985095
+   }
+  },
+  {
+   "id": "bloom_0.02",
+   "variant": "bloom",
+   "name": "Bloom filter",
+   "target_fpr": 0.02,
+   "memory_bytes": 215375,
+   "model_bytes": 0,
+   "bits_per_key": 8.14360729190791,
+   "val_fpr": 0.019190697913719034,
+   "proxy_fpr": 0.020174467975605362,
+   "build_s": 0.14,
+   "model": null,
+   "describe": {
+    "m_bits": 1722737,
+    "k": 6,
+    "mode": "normal",
+    "expected_fpr": 0.020091762876828775
+   }
+  },
+  {
+   "id": "bloom_0.05",
+   "variant": "bloom",
+   "name": "Bloom filter",
+   "target_fpr": 0.05,
+   "memory_bytes": 164936,
+   "model_bytes": 0,
+   "bits_per_key": 6.236443469753328,
+   "val_fpr": 0.05155249144650528,
+   "proxy_fpr": 0.04891793829289005,
+   "build_s": 0.13,
+   "model": null,
+   "describe": {
+    "m_bits": 1319231,
+    "k": 4,
+    "mode": "normal",
+    "expected_fpr": 0.05026937844964706
+   }
+  },
+  {
+   "id": "lbf_0.001",
+   "variant": "lbf",
+   "name": "Basic LBF",
+   "target_fpr": 0.001,
+   "memory_bytes": 213148,
+   "model_bytes": 2442,
+   "bits_per_key": 8.059401541755484,
+   "val_fpr": 0.0009775422529776452,
+   "proxy_fpr": 0.7597334088160367,
+   "build_s": 0.09,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "threshold": 0.8380560751073748,
+    "backup_keys": 97808,
+    "backup_bytes": 210669,
+    "backup_fpr": 0.0002541705282669138,
+    "model_fpr": 0.0007460190877987292,
+    "key_recall": 0.5377191282606333,
+    "expected_fpr": 0.001
+   }
+  },
+  {
+   "id": "lbf_0.005",
+   "variant": "lbf",
+   "name": "Basic LBF",
+   "target_fpr": 0.005,
+   "memory_bytes": 130587,
+   "model_bytes": 2442,
+   "bits_per_key": 4.937663356603033,
+   "val_fpr": 0.004115967380958506,
+   "proxy_fpr": 0.8304727104294795,
+   "build_s": 0.07,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "threshold": 0.7916224051910062,
+    "backup_keys": 78175,
+    "backup_bytes": 128108,
+    "backup_fpr": 0.0018416774193548387,
+    "model_fpr": 0.0031641499241118515,
+    "key_recall": 0.6305127684011023,
+    "expected_fpr": 0.005
+   }
+  },
+  {
+   "id": "lbf_0.01",
+   "variant": "lbf",
+   "name": "Basic LBF",
+   "target_fpr": 0.01,
+   "memory_bytes": 103050,
+   "model_bytes": 2442,
+   "bits_per_key": 3.8964537733307494,
+   "val_fpr": 0.00974969773364546,
+   "proxy_fpr": 0.8467358019608348,
+   "build_s": 0.08,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "threshold": 0.7630952119139778,
+    "backup_keys": 75937,
+    "backup_bytes": 100571,
+    "backup_fpr": 0.006165069855124861,
+    "model_fpr": 0.0038587194196485993,
+    "key_recall": 0.6410904776984265,
+    "expected_fpr": 0.01
+   }
+  },
+  {
+   "id": "lbf_0.02",
+   "variant": "lbf",
+   "name": "Basic LBF",
+   "target_fpr": 0.02,
+   "memory_bytes": 83328,
+   "model_bytes": 2442,
+   "bits_per_key": 3.150739447104364,
+   "val_fpr": 0.019242147505981015,
+   "proxy_fpr": 0.8760196598131803,
+   "build_s": 0.08,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "threshold": 0.7153918194763702,
+    "backup_keys": 73734,
+    "backup_bytes": 80849,
+    "backup_fpr": 0.014804489500362058,
+    "model_fpr": 0.005273583206853086,
+    "key_recall": 0.6515027625876159,
+    "expected_fpr": 0.02
+   }
+  },
+  {
+   "id": "lbf_0.05",
+   "variant": "lbf",
+   "name": "Basic LBF",
+   "target_fpr": 0.05,
+   "memory_bytes": 59223,
+   "model_bytes": 2442,
+   "bits_per_key": 2.2392982223965743,
+   "val_fpr": 0.05147531705811231,
+   "proxy_fpr": 0.9014693394405703,
+   "build_s": 0.07,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "threshold": 0.6525134225536336,
+    "backup_keys": 61944,
+    "backup_bytes": 56744,
+    "backup_fpr": 0.02963055416874688,
+    "model_fpr": 0.02099143364288838,
+    "key_recall": 0.7072271560708394,
+    "expected_fpr": 0.05
+   }
+  },
+  {
+   "id": "sandwiched_0.001",
+   "variant": "sandwiched",
+   "name": "Sandwiched LBF",
+   "target_fpr": 0.001,
+   "memory_bytes": 207635,
+   "model_bytes": 2442,
+   "bits_per_key": 7.850947881858614,
+   "val_fpr": 0.0011576158258945798,
+   "proxy_fpr": 0.582126038959368,
+   "build_s": 0.16,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "threshold": 0.8380560751073748,
+    "initial_bytes": 18055,
+    "backup_keys": 97808,
+    "backup_bytes": 187097,
+    "initial_fpr": 0.7207846783750205,
+    "backup_fpr": 0.0006418366170165076,
+    "model_fpr": 0.0007460190877987292,
+    "key_recall": 0.5377191282606333,
+    "expected_fpr": 0.001
+   }
+  },
+  {
+   "id": "sandwiched_0.005",
+   "variant": "sandwiched",
+   "name": "Sandwiched LBF",
+   "target_fpr": 0.005,
+   "memory_bytes": 130622,
+   "model_bytes": 2442,
+   "bits_per_key": 4.938986751868114,
+   "val_fpr": 0.004604738507447329,
+   "proxy_fpr": 0.8304984431692443,
+   "build_s": 0.16,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "threshold": 0.7916224051910062,
+    "initial_bytes": 234,
+    "backup_keys": 78175,
+    "backup_bytes": 127905,
+    "initial_fpr": 0.996338327075449,
+    "backup_fpr": 0.0018601113974690132,
+    "model_fpr": 0.0031641499241118515,
+    "key_recall": 0.6305127684011023,
+    "expected_fpr": 0.005
+   }
+  },
+  {
+   "id": "sandwiched_0.01",
+   "variant": "sandwiched",
+   "name": "Sandwiched LBF",
+   "target_fpr": 0.01,
+   "memory_bytes": 103086,
+   "model_bytes": 2442,
+   "bits_per_key": 3.897814979889118,
+   "val_fpr": 0.009543899364597536,
+   "proxy_fpr": 0.8469159311391884,
+   "build_s": 0.07,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "threshold": 0.7630952119139778,
+    "initial_bytes": 32,
+    "backup_keys": 75937,
+    "backup_bytes": 100571,
+    "initial_fpr": 1.0,
+    "backup_fpr": 0.006165069855124861,
+    "model_fpr": 0.0038587194196485993,
+    "key_recall": 0.6410904776984265,
+    "expected_fpr": 0.01
+   }
+  },
+  {
+   "id": "sandwiched_0.02",
+   "variant": "sandwiched",
+   "name": "Sandwiched LBF",
+   "target_fpr": 0.02,
+   "memory_bytes": 83364,
+   "model_bytes": 2442,
+   "bits_per_key": 3.1521006536627327,
+   "val_fpr": 0.020296864147351632,
+   "proxy_fpr": 0.8759167288541211,
+   "build_s": 0.07,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "threshold": 0.7153918194763702,
+    "initial_bytes": 32,
+    "backup_keys": 73734,
+    "backup_bytes": 80849,
+    "initial_fpr": 1.0,
+    "backup_fpr": 0.014804489500362058,
+    "model_fpr": 0.005273583206853086,
+    "key_recall": 0.6515027625876159,
+    "expected_fpr": 0.02
+   }
+  },
+  {
+   "id": "sandwiched_0.05",
+   "variant": "sandwiched",
+   "name": "Sandwiched LBF",
+   "target_fpr": 0.05,
+   "memory_bytes": 59259,
+   "model_bytes": 2442,
+   "bits_per_key": 2.240659428954943,
+   "val_fpr": 0.05188691379620816,
+   "proxy_fpr": 0.9011348138236278,
+   "build_s": 0.07,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "threshold": 0.6525134225536336,
+    "initial_bytes": 32,
+    "backup_keys": 61944,
+    "backup_bytes": 56744,
+    "initial_fpr": 1.0,
+    "backup_fpr": 0.02963055416874688,
+    "model_fpr": 0.02099143364288838,
+    "key_recall": 0.7072271560708394,
+    "expected_fpr": 0.05
+   }
+  },
+  {
+   "id": "plbf_0.001",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.001,
+   "memory_bytes": 161348,
+   "model_bytes": 2442,
+   "bits_per_key": 6.100776549435903,
+   "val_fpr": 0.0010804414375016078,
+   "proxy_fpr": 0.7464553150973984,
+   "build_s": 0.17,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "boundaries": [
+     0.0,
+     0.34489,
+     0.763095,
+     0.838056,
+     0.847988,
+     1.0
+    ],
+    "region_keys": [
+     16159,
+     59778,
+     21871,
+     27893,
+     0
+    ],
+    "backup_bytes": 158809,
+    "region_fpr": [
+     0.00016402032347178873,
+     0.001992342161089914,
+     0.054459574705056926,
+     0.3001429665294241,
+     1.0
+    ],
+    "expected_fpr": 0.0009999999999999983,
+    "planned_backup_bits": 1269178.17529019,
+    "segments": 1000
+   }
+  },
+  {
+   "id": "plbf_0.005",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.005,
+   "memory_bytes": 105829,
+   "model_bytes": 2442,
+   "bits_per_key": 4.001531357378165,
+   "val_fpr": 0.004836261672626244,
+   "proxy_fpr": 0.7880136898175549,
+   "build_s": 0.15,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "boundaries": [
+     0.0,
+     0.264171,
+     0.54203,
+     0.763095,
+     0.838056,
+     1.0
+    ],
+    "region_keys": [
+     9443,
+     36610,
+     29884,
+     21871,
+     0
+    ],
+    "backup_bytes": 103290,
+    "region_fpr": [
+     0.0006152124402358871,
+     0.00583712813039885,
+     0.02330497635475943,
+     0.30559939282291304,
+     1.0
+    ],
+    "expected_fpr": 0.004999999999999991,
+    "planned_backup_bits": 825024.6800369186,
+    "segments": 1000
+   }
+  },
+  {
+   "id": "plbf_0.01",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.01,
+   "memory_bytes": 85445,
+   "model_bytes": 2442,
+   "bits_per_key": 3.2307859549951083,
+   "val_fpr": 0.00969824814138348,
+   "proxy_fpr": 0.8263812048068758,
+   "build_s": 0.14,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "boundaries": [
+     0.0,
+     0.18443,
+     0.374784,
+     0.599046,
+     0.791959,
+     1.0
+    ],
+    "region_keys": [
+     3659,
+     16064,
+     35810,
+     22754,
+     0
+    ],
+    "backup_bytes": 82906,
+    "region_fpr": [
+     0.0006452160669758304,
+     0.004646848870286213,
+     0.018425054174497194,
+     0.06601199050742493,
+     1.0
+    ],
+    "expected_fpr": 0.009999999999999988,
+    "planned_backup_bits": 661954.0416967759,
+    "segments": 1000
+   }
+  },
+  {
+   "id": "plbf_0.02",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.02,
+   "memory_bytes": 66597,
+   "model_bytes": 2442,
+   "bits_per_key": 2.5181186991024544,
+   "val_fpr": 0.01988526740925578,
+   "proxy_fpr": 0.8574406217029927,
+   "build_s": 0.15,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "boundaries": [
+     0.0,
+     0.176659,
+     0.34489,
+     0.54203,
+     0.763095,
+     1.0
+    ],
+    "region_keys": [
+     2731,
+     13428,
+     29894,
+     29884,
+     0
+    ],
+    "backup_bytes": 64058,
+    "region_fpr": [
+     0.0012883805738707701,
+     0.009118528104073844,
+     0.03594458624124786,
+     0.1138969407880221,
+     1.0
+    ],
+    "expected_fpr": 0.019999999999999973,
+    "planned_backup_bits": 511169.65870172816,
+    "segments": 1000
+   }
+  },
+  {
+   "id": "plbf_0.05",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.05,
+   "memory_bytes": 45603,
+   "model_bytes": 2442,
+   "bits_per_key": 1.7243084078137036,
+   "val_fpr": 0.04990610449412188,
+   "proxy_fpr": 0.8940583103883071,
+   "build_s": 0.15,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "boundaries": [
+     0.0,
+     0.176659,
+     0.34489,
+     0.54203,
+     0.716829,
+     1.0
+    ],
+    "region_keys": [
+     2731,
+     13428,
+     29894,
+     27684,
+     0
+    ],
+    "backup_bytes": 43064,
+    "region_fpr": [
+     0.0036765312272020894,
+     0.026020691401786082,
+     0.10257170625273777,
+     0.3089271259866639,
+     1.0
+    ],
+    "expected_fpr": 0.04999999999999993,
+    "planned_backup_bits": 343217.2349038896,
+    "segments": 1000
+   }
+  },
+  {
+   "id": "adabf_0.001",
+   "variant": "adabf",
+   "name": "Ada-BF",
+   "target_fpr": 0.001,
+   "memory_bytes": 161597,
+   "model_bytes": 2442,
+   "bits_per_key": 6.11019156146462,
+   "val_fpr": 0.0011061662336325985,
+   "proxy_fpr": 0.7471500990710481,
+   "build_s": 1.34,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "m_bits": 1271873,
+    "groups": 13,
+    "boundaries": [
+     0.0,
+     0.188811,
+     0.329496,
+     0.440512,
+     0.534292,
+     0.616931,
+     0.661897,
+     0.678482,
+     0.779408,
+     0.824094,
+     0.833026,
+     0.847806,
+     0.847806,
+     1.0
+    ],
+    "k_max": 12,
+    "c": 2.0,
+    "planned_bits": 1271873,
+    "expected_fpr": 0.0009999985548769608
+   }
+  },
+  {
+   "id": "adabf_0.005",
+   "variant": "adabf",
+   "name": "Ada-BF",
+   "target_fpr": 0.005,
+   "memory_bytes": 108466,
+   "model_bytes": 2442,
+   "bits_per_key": 4.101239737778681,
+   "val_fpr": 0.004759087284233273,
+   "proxy_fpr": 0.7945240729780499,
+   "build_s": 1.27,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "m_bits": 846898,
+    "groups": 12,
+    "boundaries": [
+     0.0,
+     0.170832,
+     0.265624,
+     0.391203,
+     0.45652,
+     0.54203,
+     0.599046,
+     0.661897,
+     0.661897,
+     0.715392,
+     0.813332,
+     0.833026,
+     1.0
+    ],
+    "k_max": 11,
+    "c": 1.75,
+    "planned_bits": 846898,
+    "expected_fpr": 0.0049999889998539465
+   }
+  },
+  {
+   "id": "adabf_0.01",
+   "variant": "adabf",
+   "name": "Ada-BF",
+   "target_fpr": 0.01,
+   "memory_bytes": 86967,
+   "model_bytes": 2442,
+   "bits_per_key": 3.2883347433794787,
+   "val_fpr": 0.010289918452396265,
+   "proxy_fpr": 0.8215434497310928,
+   "build_s": 1.19,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "m_bits": 674978,
+    "groups": 11,
+    "boundaries": [
+     0.0,
+     0.170832,
+     0.265624,
+     0.391203,
+     0.456731,
+     0.560951,
+     0.608612,
+     0.661897,
+     0.661897,
+     0.759703,
+     0.833026,
+     1.0
+    ],
+    "k_max": 10,
+    "c": 1.75,
+    "planned_bits": 674978,
+    "expected_fpr": 0.009999987039155056
+   }
+  },
+  {
+   "id": "adabf_0.02",
+   "variant": "adabf",
+   "name": "Ada-BF",
+   "target_fpr": 0.02,
+   "memory_bytes": 68487,
+   "model_bytes": 2442,
+   "bits_per_key": 2.5895820434168173,
+   "val_fpr": 0.02057983690479253,
+   "proxy_fpr": 0.8732662566583465,
+   "build_s": 1.16,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "m_bits": 527356,
+    "groups": 8,
+    "boundaries": [
+     0.0,
+     0.191786,
+     0.331502,
+     0.440512,
+     0.560951,
+     0.629164,
+     0.661897,
+     0.763095,
+     1.0
+    ],
+    "k_max": 7,
+    "c": 2.0,
+    "planned_bits": 527356,
+    "expected_fpr": 0.019999999184012393
+   }
+  },
+  {
+   "id": "adabf_0.05",
+   "variant": "adabf",
+   "name": "Ada-BF",
+   "target_fpr": 0.05,
+   "memory_bytes": 46262,
+   "model_bytes": 2442,
+   "bits_per_key": 1.7492260500905108,
+   "val_fpr": 0.05188691379620816,
+   "proxy_fpr": 0.9120969609634337,
+   "build_s": 1.2,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 13
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "m_bits": 349488,
+    "groups": 9,
+    "boundaries": [
+     0.0,
+     0.162142,
+     0.217853,
+     0.299661,
+     0.392939,
+     0.452368,
+     0.530799,
+     0.599046,
+     0.661897,
+     1.0
+    ],
+    "k_max": 8,
+    "c": 1.5,
+    "planned_bits": 349488,
+    "expected_fpr": 0.04999982068030221
+   }
+  },
+  {
+   "id": "clbf_0.001",
+   "variant": "clbf",
+   "name": "CLBF",
+   "target_fpr": 0.001,
+   "memory_bytes": 146905,
+   "model_bytes": 9361,
+   "bits_per_key": 5.554668040476989,
+   "val_fpr": 0.0013119646026805239,
+   "proxy_fpr": 0.7593474177195646,
+   "build_s": 20.15,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 280
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 9361,
+    "depth": 50,
+    "filter_bytes": 137054,
+    "trunk_keys": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "branch_keys": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     2,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1,
+     0,
+     0,
+     0
+    ],
+    "final_keys": [
+     2845,
+     16019,
+     36084,
+     17654,
+     5213,
+     2968,
+     6297,
+     22709
+    ],
+    "kind": "cascade",
+    "alpha": 0.0,
+    "objective": 0.386638721680766,
+    "planned_bits": 1176142.1721382183,
+    "expected_trees": 50.00000128623981,
+    "tree_formats": [],
+    "expected_fpr": 0.001,
+    "trunk_fpr": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "branch_fpr": [
+     0.0003539233511938111,
+     1.0,
+     0.0003539233511938111,
+     1.0,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     1.0,
+     1.0,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     1.0,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     1.0,
+     0.7082006257388159,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     1.0,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     0.0003539233511938111,
+     0.35427727454500485,
+     0.0003539233511938111,
+     0.0003539233511938111,
+     0.0003539233511938111
+    ],
+    "final_fpr": [
+     4.9230897739095934e-05,
+     0.0005121958575262956,
+     0.0020326195100155062,
+     0.006711183656168748,
+     0.029753835976767538,
+     0.524959950158649,
+     0.04547631603507231,
+     0.33456493870485954
+    ]
+   },
+   "lam": 1.0,
+   "depth": 50,
+   "expected_trees": 50.00000128623981
+  },
+  {
+   "id": "clbf_0.005",
+   "variant": "clbf",
+   "name": "CLBF",
+   "target_fpr": 0.005,
+   "memory_bytes": 102694,
+   "model_bytes": 3190,
+   "bits_per_key": 3.8829929529202136,
+   "val_fpr": 0.005247858410722095,
+   "proxy_fpr": 0.81016957875505,
+   "build_s": 18.8,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 280
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 3190,
+    "depth": 17,
+    "filter_bytes": 99278,
+    "trunk_keys": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "branch_keys": [
+     0,
+     0,
+     0,
+     196,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     953,
+     0
+    ],
+    "final_keys": [
+     1847,
+     7160,
+     18445,
+     27360,
+     20961,
+     0,
+     16730,
+     0
+    ],
+    "kind": "cascade",
+    "alpha": 0.0001,
+    "objective": 0.3521405021571916,
+    "planned_bits": 821620.9050115903,
+    "expected_trees": 16.999100069456947,
+    "tree_formats": [],
+    "expected_fpr": 0.005000000000000001,
+    "trunk_fpr": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "branch_fpr": [
+     1.0,
+     0.0017335542559417116,
+     0.0017335542559417116,
+     0.33943892879004145,
+     0.0017335542559417116,
+     0.0017335542559417116,
+     0.0017335542559417116,
+     0.0017335542559417116,
+     1.0,
+     1.0,
+     0.0017335542559417116,
+     0.0017335542559417116,
+     0.0017335542559417116,
+     0.0017335542559417116,
+     0.550509476663348,
+     0.0017335542559417116
+    ],
+    "final_fpr": [
+     0.0002033847057048334,
+     0.00122796364879228,
+     0.004286815549754525,
+     0.011141624128129484,
+     0.0310037430159059,
+     1.0,
+     0.2959184614555811,
+     1.0
+    ]
+   },
+   "lam": 1.0,
+   "depth": 17,
+   "expected_trees": 16.999100069456947
+  },
+  {
+   "id": "clbf_0.01",
+   "variant": "clbf",
+   "name": "CLBF",
+   "target_fpr": 0.01,
+   "memory_bytes": 83388,
+   "model_bytes": 2816,
+   "bits_per_key": 3.1530081247016453,
+   "val_fpr": 0.009441000180073572,
+   "proxy_fpr": 0.8256864208332261,
+   "build_s": 19.13,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 280
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2816,
+    "depth": 15,
+    "filter_bytes": 80362,
+    "trunk_keys": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "branch_keys": [
+     0,
+     0,
+     865,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "final_keys": [
+     1827,
+     9180,
+     17274,
+     26206,
+     20808,
+     2296,
+     0,
+     13908
+    ],
+    "kind": "cascade",
+    "alpha": 0.001,
+    "objective": 0.32898752206845366,
+    "planned_bits": 667179.4229160533,
+    "expected_trees": 14.99284889254752,
+    "tree_formats": [],
+    "expected_fpr": 0.01,
+    "trunk_fpr": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "branch_fpr": [
+     1.0,
+     0.003764730694638849,
+     0.8139204737798797,
+     0.003764730694638849,
+     0.003764730694638849,
+     0.003764730694638849,
+     0.003764730694638849,
+     0.003764730694638849,
+     1.0,
+     0.003764730694638849,
+     0.003764730694638849,
+     0.003764730694638849,
+     0.003764730694638849,
+     0.003764730694638849
+    ],
+    "final_fpr": [
+     0.0004416735964456282,
+     0.003004715828295272,
+     0.010197872948014532,
+     0.024210602564357225,
+     0.06511651417689791,
+     0.4115134729132846,
+     1.0,
+     0.6798929995039312
+    ]
+   },
+   "lam": 1.0,
+   "depth": 15,
+   "expected_trees": 14.99284889254752
+  },
+  {
+   "id": "clbf_0.02",
+   "variant": "clbf",
+   "name": "CLBF",
+   "target_fpr": 0.02,
+   "memory_bytes": 65390,
+   "model_bytes": 2816,
+   "bits_per_key": 2.472480468103811,
+   "val_fpr": 0.020168240166696678,
+   "proxy_fpr": 0.8620210493811276,
+   "build_s": 19.14,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 280
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2816,
+    "depth": 15,
+    "filter_bytes": 62364,
+    "trunk_keys": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "branch_keys": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "final_keys": [
+     1827,
+     6460,
+     10921,
+     15748,
+     19531,
+     20827,
+     0,
+     0
+    ],
+    "kind": "cascade",
+    "alpha": 0.0001,
+    "objective": 0.3036741082780782,
+    "planned_bits": 523150.5638585399,
+    "expected_trees": 14.999357265968662,
+    "tree_formats": [],
+    "expected_fpr": 0.020000000000000004,
+    "trunk_fpr": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "branch_fpr": [
+     1.0,
+     0.008423881793912732,
+     0.008423881793912732,
+     1.0,
+     0.008423881793912732,
+     0.008423881793912732,
+     0.008423881793912732,
+     0.008423881793912732,
+     1.0,
+     1.0,
+     0.008423881793912732,
+     0.008423881793912732,
+     0.008423881793912732,
+     0.008423881793912732
+    ],
+    "final_fpr": [
+     0.0009882794998453944,
+     0.005719213837452814,
+     0.015883479989044273,
+     0.03364418926894825,
+     0.06084545170670511,
+     0.14583637826009763,
+     1.0,
+     1.0
+    ]
+   },
+   "lam": 1.0,
+   "depth": 15,
+   "expected_trees": 14.999357265968662
+  },
+  {
+   "id": "clbf_0.05",
+   "variant": "clbf",
+   "name": "CLBF",
+   "target_fpr": 0.05,
+   "memory_bytes": 45280,
+   "model_bytes": 1694,
+   "bits_per_key": 1.7120953600816724,
+   "val_fpr": 0.052530033699482934,
+   "proxy_fpr": 0.8899668047657034,
+   "build_s": 19.08,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 280
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 1694,
+    "depth": 9,
+    "filter_bytes": 43424,
+    "trunk_keys": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "branch_keys": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "final_keys": [
+     4241,
+     11866,
+     17473,
+     26006,
+     15106,
+     0,
+     0,
+     0
+    ],
+    "kind": "cascade",
+    "alpha": 0.0,
+    "objective": 0.27449250220784255,
+    "planned_bits": 362118.7537945483,
+    "expected_trees": 9.000000231523165,
+    "tree_formats": [],
+    "expected_fpr": 0.05,
+    "trunk_fpr": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "branch_fpr": [
+     0.023317476098439153,
+     1.0,
+     0.023317476098439153,
+     1.0,
+     0.023317476098439153,
+     0.023317476098439153,
+     0.023317476098439153,
+     0.023317476098439153
+    ],
+    "final_fpr": [
+     0.004972072228433183,
+     0.02880035919232338,
+     0.0843880291798436,
+     0.17360176844018851,
+     0.412443547627317,
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "lam": 1.0,
+   "depth": 9,
+   "expected_trees": 9.000000231523165
+  },
+  {
+   "id": "clbf_0.001_lam0.99",
+   "variant": "clbf",
+   "name": "CLBF",
+   "target_fpr": 0.001,
+   "memory_bytes": 160163,
+   "model_bytes": 1694,
+   "bits_per_key": 6.055970166889596,
+   "val_fpr": 0.0009260926607156638,
+   "proxy_fpr": 0.7475103574277553,
+   "build_s": 19.35,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 280
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 1694,
+    "depth": 9,
+    "filter_bytes": 158307,
+    "trunk_keys": [
+     0,
+     126582,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "branch_keys": [
+     0,
+     0,
+     0,
+     196,
+     0,
+     0,
+     0,
+     0
+    ],
+    "final_keys": [
+     4241,
+     11996,
+     29880,
+     28527,
+     10615,
+     0,
+     8189,
+     0
+    ],
+    "kind": "cascade",
+    "alpha": 0.0001,
+    "objective": 0.4383995378446775,
+    "planned_bits": 1281184.8892279197,
+    "expected_trees": 1.9999582486558791,
+    "tree_formats": [],
+    "expected_fpr": 0.001,
+    "trunk_fpr": [
+     1.0,
+     0.125,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "branch_fpr": [
+     1.0,
+     0.00289362591143212,
+     0.00289362591143212,
+     0.5665869852813257,
+     0.00289362591143212,
+     0.00289362591143212,
+     0.00289362591143212,
+     0.00289362591143212
+    ],
+    "final_fpr": [
+     0.0006170186246988099,
+     0.003592250891562159,
+     0.012587172834673447,
+     0.03668691286963366,
+     0.28704001619006686,
+     1.0,
+     0.38843845826589496,
+     1.0
+    ]
+   },
+   "lam": 0.99,
+   "depth": 9,
+   "expected_trees": 1.9999582486558791
+  },
+  {
+   "id": "clbf_0.001_lam0.999",
+   "variant": "clbf",
+   "name": "CLBF",
+   "target_fpr": 0.001,
+   "memory_bytes": 155788,
+   "model_bytes": 2442,
+   "bits_per_key": 5.890545758754496,
+   "val_fpr": 0.0010032670491086357,
+   "proxy_fpr": 0.7503409588018837,
+   "build_s": 20.05,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 280
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2442,
+    "depth": 13,
+    "filter_bytes": 153152,
+    "trunk_keys": [
+     0,
+     126582,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "branch_keys": [
+     0,
+     0,
+     0,
+     196,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "final_keys": [
+     2524,
+     13635,
+     25511,
+     20251,
+     16105,
+     0,
+     14848,
+     0
+    ],
+    "kind": "cascade",
+    "alpha": 0.0001,
+    "objective": 0.4128273264820241,
+    "planned_bits": 1246259.731074222,
+    "expected_trees": 3.9998650477194957,
+    "tree_formats": [],
+    "expected_fpr": 0.001,
+    "trunk_fpr": [
+     1.0,
+     0.25,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "branch_fpr": [
+     1.0,
+     0.001305263395859029,
+     0.001305263395859029,
+     0.2555773534982673,
+     0.001305263395859029,
+     0.001305263395859029,
+     0.001305263395859029,
+     0.001305263395859029,
+     1.0,
+     1.0,
+     0.001305263395859029,
+     0.001305263395859029
+    ],
+    "final_fpr": [
+     0.0001918749333061984,
+     0.0014223018841665192,
+     0.005326908031060036,
+     0.012450635684508863,
+     0.03033288086285745,
+     1.0,
+     0.2129544803074558,
+     1.0
+    ]
+   },
+   "lam": 0.999,
+   "depth": 13,
+   "expected_trees": 3.9998650477194957
+  },
+  {
+   "id": "clbf_0.01_lam0.99",
+   "variant": "clbf",
+   "name": "CLBF",
+   "target_fpr": 0.01,
+   "memory_bytes": 91702,
+   "model_bytes": 198,
+   "bits_per_key": 3.467371217098267,
+   "val_fpr": 0.009441000180073572,
+   "proxy_fpr": 0.8333290445433725,
+   "build_s": 19.11,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 280
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 198,
+    "depth": 1,
+    "filter_bytes": 91406,
+    "trunk_keys": [
+     0
+    ],
+    "branch_keys": [],
+    "final_keys": [
+     6722,
+     9648,
+     18401,
+     25159,
+     14480,
+     9945,
+     42227,
+     0
+    ],
+    "kind": "plbf",
+    "alpha": -1.0,
+    "objective": 0.36865182183352185,
+    "planned_bits": 733245.1302115825,
+    "expected_trees": 1.0,
+    "tree_formats": [],
+    "expected_fpr": 0.01,
+    "trunk_fpr": [
+     1.0
+    ],
+    "branch_fpr": [],
+    "final_fpr": [
+     0.0009628209055923367,
+     0.0037290125062606847,
+     0.011207647520489557,
+     0.022382536224268994,
+     0.06194443652845318,
+     0.1554137728920274,
+     0.7266393779976529,
+     1.0
+    ]
+   },
+   "lam": 0.99,
+   "depth": 1,
+   "expected_trees": 1.0
+  },
+  {
+   "id": "clbf_0.01_lam0.999",
+   "variant": "clbf",
+   "name": "CLBF",
+   "target_fpr": 0.01,
+   "memory_bytes": 84127,
+   "model_bytes": 2629,
+   "bits_per_key": 3.180950670441494,
+   "val_fpr": 0.010392817636920227,
+   "proxy_fpr": 0.8187643138364942,
+   "build_s": 19.26,
+   "model": {
+    "family": "gbdt",
+    "seed": 0,
+    "params": {
+     "n_estimators": 280
+    },
+    "format": "q8"
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "q8",
+    "model_bytes": 2629,
+    "depth": 14,
+    "filter_bytes": 81296,
+    "trunk_keys": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     95176,
+     0,
+     0,
+     0,
+     0
+    ],
+    "branch_keys": [
+     0,
+     0,
+     865,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "final_keys": [
+     2206,
+     7417,
+     18758,
+     26213,
+     20513,
+     3006,
+     0,
+     0
+    ],
+    "kind": "cascade",
+    "alpha": 0.001,
+    "objective": 0.3446163987210897,
+    "planned_bits": 673048.6562739699,
+    "expected_trees": 11.496540310755535,
+    "tree_formats": [],
+    "expected_fpr": 0.01,
+    "trunk_fpr": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     0.5,
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "branch_fpr": [
+     1.0,
+     0.003946936022693193,
+     0.8533125734980339,
+     0.003946936022693193,
+     0.003946936022693193,
+     0.003946936022693193,
+     0.003946936022693193,
+     0.003946936022693193,
+     1.0,
+     0.007893872045386385,
+     0.007893872045386385,
+     0.007893872045386385,
+     0.007893872045386385
+    ],
+    "final_fpr": [
+     0.0010575684896115447,
+     0.006123078570730644,
+     0.01997746870909712,
+     0.050753333165286955,
+     0.13404333454329367,
+     0.8786575846723854,
+     1.0,
+     1.0
+    ]
+   },
+   "lam": 0.999,
+   "depth": 14,
+   "expected_trees": 11.496540310755535
+  },
+  {
+   "id": "idea3_plbf_original_0.001",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.001,
+   "memory_bytes": 169611,
+   "model_bytes": 10357,
+   "bits_per_key": 6.4132112658748355,
+   "val_fpr": 0.0009775422529776452,
+   "proxy_fpr": 0.7446025578343326,
+   "build_s": 0.17,
+   "model": {
+    "family": "gbdt",
+    "format": "compact",
+    "params": {
+     "n_estimators": 13
+    },
+    "seed": 0
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "compact",
+    "model_bytes": 10357,
+    "boundaries": [
+     0.0,
+     0.345047,
+     0.76315,
+     0.838304,
+     0.848946,
+     1.0
+    ],
+    "region_keys": [
+     16159,
+     59778,
+     21871,
+     29029,
+     0
+    ],
+    "backup_bytes": 159157,
+    "region_fpr": [
+     0.00016254034385922134,
+     0.0019749349259237698,
+     0.053971814218251424,
+     0.3095692325583774,
+     1.0
+    ],
+    "expected_fpr": 0.0009999999999999979,
+    "planned_backup_bits": 1271961.6452931133,
+    "segments": 1000
+   },
+   "idea3": "original"
+  },
+  {
+   "id": "idea3_plbf_original_0.005",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.005,
+   "memory_bytes": 113745,
+   "model_bytes": 10357,
+   "bits_per_key": 4.300845555046154,
+   "val_fpr": 0.005890978313996861,
+   "proxy_fpr": 0.7882195517356733,
+   "build_s": 0.15,
+   "model": {
+    "family": "gbdt",
+    "format": "compact",
+    "params": {
+     "n_estimators": 13
+    },
+    "seed": 0
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "compact",
+    "model_bytes": 10357,
+    "boundaries": [
+     0.0,
+     0.263914,
+     0.542009,
+     0.76315,
+     0.838304,
+     1.0
+    ],
+    "region_keys": [
+     9443,
+     36610,
+     29884,
+     21871,
+     0
+    ],
+    "backup_bytes": 103291,
+    "region_fpr": [
+     0.0006152361478443902,
+     0.00583657771756257,
+     0.02330497635475998,
+     0.3055993928229208,
+     1.0
+    ],
+    "expected_fpr": 0.0049999999999999906,
+    "planned_backup_bits": 825031.1081845295,
+    "segments": 1000
+   },
+   "idea3": "original"
+  },
+  {
+   "id": "idea3_plbf_original_0.01",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.01,
+   "memory_bytes": 93299,
+   "model_bytes": 10357,
+   "bits_per_key": 3.527755852479239,
+   "val_fpr": 0.010006945694955367,
+   "proxy_fpr": 0.8361081804379712,
+   "build_s": 0.15,
+   "model": {
+    "family": "gbdt",
+    "format": "compact",
+    "params": {
+     "n_estimators": 13
+    },
+    "seed": 0
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "compact",
+    "model_bytes": 10357,
+    "boundaries": [
+     0.0,
+     0.184288,
+     0.37519,
+     0.598667,
+     0.791337,
+     1.0
+    ],
+    "region_keys": [
+     3659,
+     16064,
+     35768,
+     22684,
+     0
+    ],
+    "backup_bytes": 82845,
+    "region_fpr": [
+     0.000646140457119765,
+     0.004653506332051203,
+     0.018454987865447085,
+     0.06540011788214846,
+     1.0
+    ],
+    "expected_fpr": 0.009999999999999988,
+    "planned_backup_bits": 661468.9539465716,
+    "segments": 1000
+   },
+   "idea3": "original"
+  },
+  {
+   "id": "idea3_plbf_augmented_0.001",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.001,
+   "memory_bytes": 315282,
+   "model_bytes": 1601,
+   "bits_per_key": 11.921220170434404,
+   "val_fpr": 0.0009260926607156638,
+   "proxy_fpr": 0.0002573273976480276,
+   "build_s": 0.2,
+   "model": {
+    "family": "gbdt",
+    "format": "compact",
+    "params": {
+     "n_estimators": 2
+    },
+    "seed": 0,
+    "training_augmentation": {
+     "method": "url_surface_v1",
+     "seed": 20261118
+    }
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "compact",
+    "model_bytes": 1601,
+    "boundaries": [
+     0.0,
+     0.443009,
+     0.455815,
+     0.479723,
+     0.550264,
+     1.0
+    ],
+    "region_keys": [
+     22135,
+     6293,
+     22339,
+     104218,
+     56592
+    ],
+    "backup_bytes": 313584,
+    "region_fpr": [
+     0.00020265393332802745,
+     0.04817548477229068,
+     0.0004901289722150085,
+     0.0018798303895854742,
+     0.0470481306325429
+    ],
+    "expected_fpr": 0.0009999999999999998,
+    "planned_backup_bits": 2507372.1568790753,
+    "segments": 1000
+   },
+   "idea3": "augmented"
+  },
+  {
+   "id": "idea3_plbf_augmented_0.005",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.005,
+   "memory_bytes": 226690,
+   "model_bytes": 1601,
+   "bits_per_key": 8.571442075461889,
+   "val_fpr": 0.004810536876495254,
+   "proxy_fpr": 0.0009263786315328993,
+   "build_s": 0.32,
+   "model": {
+    "family": "gbdt",
+    "format": "compact",
+    "params": {
+     "n_estimators": 2
+    },
+    "seed": 0,
+    "training_augmentation": {
+     "method": "url_surface_v1",
+     "seed": 20261118
+    }
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "compact",
+    "model_bytes": 1601,
+    "boundaries": [
+     0.0,
+     0.443009,
+     0.455815,
+     0.479723,
+     0.550264,
+     1.0
+    ],
+    "region_keys": [
+     22135,
+     6293,
+     22339,
+     104218,
+     56592
+    ],
+    "backup_bytes": 224992,
+    "region_fpr": [
+     0.0010132696666401374,
+     0.2408774238614534,
+     0.0024506448610750425,
+     0.009399151947927372,
+     0.2352406531627145
+    ],
+    "expected_fpr": 0.004999999999999999,
+    "planned_backup_bits": 1798624.2973911038,
+    "segments": 1000
+   },
+   "idea3": "augmented"
+  },
+  {
+   "id": "idea3_plbf_augmented_0.01",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.01,
+   "memory_bytes": 188533,
+   "model_bytes": 1601,
+   "bits_per_key": 7.128676557470802,
+   "val_fpr": 0.011113111928587965,
+   "proxy_fpr": 0.0023674120583618537,
+   "build_s": 0.19,
+   "model": {
+    "family": "gbdt",
+    "format": "compact",
+    "params": {
+     "n_estimators": 2
+    },
+    "seed": 0,
+    "training_augmentation": {
+     "method": "url_surface_v1",
+     "seed": 20261118
+    }
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "compact",
+    "model_bytes": 1601,
+    "boundaries": [
+     0.0,
+     0.443009,
+     0.455815,
+     0.479723,
+     0.550264,
+     1.0
+    ],
+    "region_keys": [
+     22135,
+     6293,
+     22339,
+     104218,
+     56592
+    ],
+    "backup_bytes": 186835,
+    "region_fpr": [
+     0.002026539333280275,
+     0.4817548477229068,
+     0.004901289722150085,
+     0.018798303895854743,
+     0.470481306325429
+    ],
+    "expected_fpr": 0.009999999999999998,
+    "planned_backup_bits": 1493383.2087249395,
+    "segments": 1000
+   },
+   "idea3": "augmented"
+  },
+  {
+   "id": "idea3_plbf_augmented_0.02",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.02,
+   "memory_bytes": 150377,
+   "model_bytes": 1601,
+   "bits_per_key": 5.685948850773005,
+   "val_fpr": 0.020837084866102435,
+   "proxy_fpr": 0.004014307403309231,
+   "build_s": 0.2,
+   "model": {
+    "family": "gbdt",
+    "format": "compact",
+    "params": {
+     "n_estimators": 2
+    },
+    "seed": 0,
+    "training_augmentation": {
+     "method": "url_surface_v1",
+     "seed": 20261118
+    }
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "compact",
+    "model_bytes": 1601,
+    "boundaries": [
+     0.0,
+     0.443009,
+     0.455815,
+     0.479723,
+     0.550264,
+     1.0
+    ],
+    "region_keys": [
+     22135,
+     6293,
+     22339,
+     104218,
+     56592
+    ],
+    "backup_bytes": 148679,
+    "region_fpr": [
+     0.00405307866656055,
+     0.9635096954458136,
+     0.00980257944430017,
+     0.03759660779170949,
+     0.940962612650858
+    ],
+    "expected_fpr": 0.019999999999999997,
+    "planned_backup_bits": 1188142.1200587756,
+    "segments": 1000
+   },
+   "idea3": "augmented"
+  },
+  {
+   "id": "idea3_plbf_augmented_0.05",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.05,
+   "memory_bytes": 105541,
+   "model_bytes": 1601,
+   "bits_per_key": 3.9906417049112144,
+   "val_fpr": 0.05049777480513467,
+   "proxy_fpr": 0.013483955636756646,
+   "build_s": 0.17,
+   "model": {
+    "family": "gbdt",
+    "format": "compact",
+    "params": {
+     "n_estimators": 2
+    },
+    "seed": 0,
+    "training_augmentation": {
+     "method": "url_surface_v1",
+     "seed": 20261118
+    }
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "compact",
+    "model_bytes": 1601,
+    "boundaries": [
+     0.0,
+     0.443009,
+     0.455815,
+     0.479723,
+     0.550264,
+     1.0
+    ],
+    "region_keys": [
+     22135,
+     0,
+     22339,
+     104218,
+     0
+    ],
+    "backup_bytes": 103843,
+    "region_fpr": [
+     0.012600614770271206,
+     1.0,
+     0.030475235615750756,
+     0.11688408008481245,
+     1.0
+    ],
+    "expected_fpr": 0.05,
+    "planned_backup_bits": 829450.7277081918,
+    "segments": 1000
+   },
+   "idea3": "augmented"
+  },
+  {
+   "id": "idea3_plbf_original_0.02",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.02,
+   "memory_bytes": 72295,
+   "model_bytes": 1601,
+   "bits_per_key": 2.7335674482576082,
+   "val_fpr": 0.020039616186041727,
+   "proxy_fpr": 0.8645428578780783,
+   "build_s": 0.14,
+   "model": {
+    "family": "gbdt",
+    "format": "compact",
+    "params": {
+     "n_estimators": 2
+    },
+    "seed": 0
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "compact",
+    "model_bytes": 1601,
+    "boundaries": [
+     0.0,
+     0.414518,
+     0.462144,
+     0.510982,
+     0.563283,
+     1.0
+    ],
+    "region_keys": [
+     7781,
+     16898,
+     33647,
+     26294,
+     0
+    ],
+    "backup_bytes": 70597,
+    "region_fpr": [
+     0.0023139243046739503,
+     0.014307209337181529,
+     0.043407964795897466,
+     0.1726645028613376,
+     1.0
+    ],
+    "expected_fpr": 0.019999999999999997,
+    "planned_backup_bits": 563477.3842198271,
+    "segments": 1000
+   },
+   "idea3": "original"
+  },
+  {
+   "id": "idea3_plbf_original_0.05",
+   "variant": "plbf",
+   "name": "PLBF",
+   "target_fpr": 0.05,
+   "memory_bytes": 47629,
+   "model_bytes": 1601,
+   "bits_per_key": 1.800914088015238,
+   "val_fpr": 0.05198981298073213,
+   "proxy_fpr": 0.9033992949229305,
+   "build_s": 0.14,
+   "model": {
+    "family": "gbdt",
+    "format": "compact",
+    "params": {
+     "n_estimators": 2
+    },
+    "seed": 0
+   },
+   "describe": {
+    "model": "gbdt",
+    "model_format": "compact",
+    "model_bytes": 1601,
+    "boundaries": [
+     0.0,
+     0.414518,
+     0.462144,
+     0.510982,
+     0.531326,
+     1.0
+    ],
+    "region_keys": [
+     7781,
+     16898,
+     33647,
+     15041,
+     0
+    ],
+    "backup_bytes": 45931,
+    "region_fpr": [
+     0.006883908938891763,
+     0.04256384966780387,
+     0.12913839760185372,
+     0.3697013384191053,
+     1.0
+    ],
+    "expected_fpr": 0.049999999999999996,
+    "planned_backup_bits": 366151.8360366484,
+    "segments": 1000
+   },
+   "idea3": "original"
+  }
+ ],
+ "examples": [
+  {
+   "url": "arncpeaniordmpmitrformasupestancpeance.com",
+   "label": "malicious (phishing)",
+   "is_key": true
+  },
+  {
+   "url": "www.serpik.com/alaunch",
+   "label": "malicious (phishing)",
+   "is_key": true
+  },
+  {
+   "url": "http://www.luckyhorse-ranch.at/termine/153.html",
+   "label": "malicious (defacement)",
+   "is_key": true
+  },
+  {
+   "url": "http://www.wxlottery.com/news/201212/125528.html",
+   "label": "malicious (defacement)",
+   "is_key": true
+  },
+  {
+   "url": "https://toulousa.com/omg/334EYJSFYHMS.exe",
+   "label": "malicious (malware)",
+   "is_key": true
+  },
+  {
+   "url": "http://37.49.230.128/bins/UnHAnaAW.sh4",
+   "label": "malicious (malware)",
+   "is_key": true
+  },
+  {
+   "url": "historyorb.com/date/1879",
+   "label": "benign (held-out validation)",
+   "is_key": false
+  },
+  {
+   "url": "myspace.com/jasonhousman",
+   "label": "benign (held-out validation)",
+   "is_key": false
+  },
+  {
+   "url": "en.wikipedia.org/wiki/USS_Yukon_(AF-9)",
+   "label": "benign (held-out validation)",
+   "is_key": false
+  },
+  {
+   "url": "www.babinet.cz/avatars/19889/hires/dir/d64999ac4a26270d295d2e58b9cdd902",
+   "label": "benign (held-out validation)",
+   "is_key": false
+  },
+  {
+   "url": "google.com",
+   "label": "typed by hand",
+   "is_key": false
+  },
+  {
+   "url": "https://www.wikipedia.org",
+   "label": "typed by hand",
+   "is_key": false
+  },
+  {
+   "url": "https://www.ontariotechu.ca",
+   "label": "typed by hand",
+   "is_key": false
+  },
+  {
+   "url": "https://www.github.com/ahmedelgazwy",
+   "label": "typed by hand",
+   "is_key": false
+  },
+  {
+   "url": "en.wikipedia.org/wiki/bloom_filter",
+   "label": "typed by hand",
+   "is_key": false
+  },
+  {
+   "url": "http://paypal-account-verify-login.com/secure",
+   "label": "typed by hand",
+   "is_key": false
+  }
+ ],
+ "build_s": 335.0
+}
