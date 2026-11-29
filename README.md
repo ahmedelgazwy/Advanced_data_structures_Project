@@ -257,9 +257,26 @@ Optional distillation is deferred; no test or shift queries are used for this pi
 ## Team
 
 Two-person project, with roles following the project plan:
-- Person A: data and models.
-- Person B: filters and optimization.
-- Both: evaluation and writing.
+- **Ruben Ispiryan (Person A): data and models.** Dataset and model work in Phases 2–3, the
+  GBDT and neural models, compact and quantized model storage, full-data training, lazy
+  queries, the Milestone 1 analysis, idea 3 (prefix-augmented model) and the neural words model.
+- **Ahmed Elgazwy (Person B): filters and optimization.** Project setup, the initial data
+  pipeline, the Fast PLBF reproduction, the filter library and optimizers (including the CLBF
+  port and the water-fill fix), the benchmark harness and protocol, the authors' CLBF
+  reproduction, the final benchmark, idea 1 (compression-aware CLBF) and the demo app.
+- **Both:** evaluation, the report, the slides and the presentation.
+
+## AI assistance
+
+We used Anthropic's Claude, through Claude Code, as a programming and writing assistant. We
+reviewed, tested and take responsibility for all code and text; every result comes from code
+in this repository and is checked by its tests. Commits written with its help are marked
+`Co-Authored-By: Claude`. Details are in Section 13 of the [final report](report/final.pdf).
+
+## License
+
+Our code is released under the [MIT License](LICENSE). Third-party code and datasets keep their
+own licenses, listed below.
 
 ## Data and third-party code
 
