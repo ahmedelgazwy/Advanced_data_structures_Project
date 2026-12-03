@@ -30,7 +30,7 @@ NAMES = {"bloom": "Bloom filter", "lbf": "Basic LBF", "sandwiched": "Sandwiched 
 COLORS = {"Bloom filter": "#898781", "Basic LBF": "#2a78d6", "Sandwiched LBF": "#eb6834", "PLBF": "#1baf7a",
           "Ada-BF": "#eda100", "CLBF": "#e87ba4"}
 TARGETS = [0.001, 0.005, 0.01, 0.02, 0.05]
-IDEA3_LABEL = {"original": "PLBF, original model", "augmented": "PLBF, prefix-augmented model (idea 3)"}
+AUG_LABEL = {"original": "PLBF, original model", "augmented": "PLBF, prefix-augmented model"}
 
 st.set_page_config(page_title="Learned Bloom Filters", layout="wide")
 
@@ -124,7 +124,7 @@ with st.sidebar:
                f"Built {meta['built'][:10]} from code {meta['code_version']}.")
 
 tab_query, tab_memory, tab_shift, tab_clbf, tab_about = st.tabs(
-    ["Check a URL", "Memory vs false positives", "Distribution shift (idea 3)", "Inside CLBF (idea 1)", "About"])
+    ["Check a URL", "Memory vs false positives", "Distribution shift", "Compression-aware CLBF", "About"])
 
 # ----------------------------------------------------------------------------- tab 1
 with tab_query:
@@ -171,7 +171,7 @@ with tab_query:
                     for step in e.steps:
                         st.markdown(f"- {step}")
 
-        st.subheader("Idea 3: the same PLBF with the prefix-augmented model")
+        st.subheader("Prefix augmentation: the same PLBF with the prefix-augmented model")
         c1, c2 = st.columns(2)
         for col, treatment in ((c1, "original"), (c2, "augmented")):
             fid = f"idea3_plbf_{treatment}_{target}"
@@ -179,7 +179,7 @@ with tab_query:
                 continue
             e = explain(filters[fid], url)
             with col.container(border=True):
-                st.markdown(f"**{IDEA3_LABEL[treatment]}**: {'In the set' if e.answer else 'Not in the set'}")
+                st.markdown(f"**{AUG_LABEL[treatment]}**: {'In the set' if e.answer else 'Not in the set'}")
                 st.caption(f"model score {e.score:.3f} | {entry(meta, fid)['memory_bytes'] / 1000:,.1f} KB")
         st.caption("Try `https://www.` in front of any ordinary site: the original model learned that a scheme and "
                    "`www.` mean 'malicious', so it accepts them; the augmented model does not.")
@@ -249,7 +249,7 @@ with tab_shift:
         fid = f"idea3_plbf_{treatment}_{target}"
         if fid in filters:
             e = entry(meta, fid)
-            rows.append({"Filter": IDEA3_LABEL[treatment], "Normal URLs": e["val_fpr"],
+            rows.append({"Filter": AUG_LABEL[treatment], "Normal URLs": e["val_fpr"],
                          "Rewritten https://www.": e["proxy_fpr"]})
     sd = pd.DataFrame(rows)
     long = sd.melt(id_vars="Filter", var_name="Queries", value_name="FPR")
@@ -261,7 +261,7 @@ with tab_shift:
                                                      range=["#2a78d6", "#eb6834"]), title=None),
         tooltip=["Filter", "Queries", alt.Tooltip("FPR:Q", format=".3%")])
     st.altair_chart(chart, width="stretch")
-    st.caption(f"{meta['n_proxy']:,} rewritten URLs from the held-out validation split. Idea 3, the prefix-augmented model: retrain the "
+    st.caption(f"{meta['n_proxy']:,} rewritten URLs from the held-out validation split. Prefix augmentation: retrain the "
                "model with random `http(s)://` and `www.` prefixes on benign training URLs, so the prefix no longer "
                "signals 'malicious'. The cost is a weaker model and a larger filter.")
     tables = final_tables()
@@ -271,18 +271,18 @@ with tab_shift:
             st.markdown(tables.get("shift", ""))
 
 # ----------------------------------------------------------------------------- tab 4
-ORIG_NATIVE, ORIG_COMPACT, IDEA1 = ("Original CLBF, LightGBM model", "Original CLBF, compact model",
-                                    "CLBF with idea 1")
+ORIG_NATIVE, ORIG_COMPACT, CA_CLBF = ("Original CLBF, LightGBM model", "Original CLBF, compact model",
+                                    "Compression-aware CLBF")
 FORMAT_LABEL = {"native": "native (LightGBM text)", "compact": "compact", "quantized": "quantized",
-                "q16": "q16 (idea 1)", "q8": "q8 (idea 1)"}
+                "q16": "q16 (new)", "q8": "q8 (new)"}
 
 
 @st.cache_data
 def clbf_versions() -> pd.DataFrame:
-    """Final test-set CLBF results: the original optimizer with LightGBM or compact trees, and with idea 1."""
+    """Final test-set CLBF results: the original optimizer with LightGBM or compact trees, and compression-aware."""
     rows = []
     for name, fmt, label in (("final_url", "native", ORIG_NATIVE), ("final_url", "compact", ORIG_COMPACT),
-                             ("final_clbf_v2_url", "auto", IDEA1)):
+                             ("final_clbf_v2_url", "auto", CA_CLBF)):
         path = RESULTS / f"{name}.csv"
         if not path.exists():
             continue
@@ -301,7 +301,7 @@ def clbf_versions() -> pd.DataFrame:
 
 
 with tab_clbf:
-    st.markdown("**Same algorithm, same data, same accuracy.** Idea 1 stores each tree about 4x cheaper, with every "
+    st.markdown("**Same algorithm, same data, same accuracy.** Compression-aware CLBF stores each tree about 4x cheaper, with every "
                 "split decision unchanged, so CLBF's optimizer can afford to keep more trees, and the whole filter "
                 "gets smaller. Numbers on this tab come from the final test-set runs (77,746 held-out benign URLs, "
                 "5 seeds).")
@@ -311,12 +311,12 @@ with tab_clbf:
     else:
         lam1 = cv[cv["lam"] == 1.0]
         at = lam1[np.isclose(lam1["target"], target)].set_index("version")
-        orig, new = at.loc[ORIG_COMPACT], at.loc[IDEA1]
+        orig, new = at.loc[ORIG_COMPACT], at.loc[CA_CLBF]
 
         # 1. side by side
-        st.subheader(f"Original CLBF vs CLBF with idea 1, at {target:.1%}")
+        st.subheader(f"Original vs compression-aware CLBF, at {target:.1%}")
         cols = st.columns(2)
-        for col, label, r in ((cols[0], "Original CLBF (compact model)", orig), (cols[1], IDEA1, new)):
+        for col, label, r in ((cols[0], "Original CLBF (compact model)", orig), (cols[1], CA_CLBF, new)):
             with col.container(border=True):
                 st.markdown(f"**{label}**")
                 a, b, c = st.columns(3)
@@ -331,35 +331,35 @@ with tab_clbf:
                        f"({at.loc[ORIG_NATIVE, 'kb']:,.1f} KB): {new['kb'] / at.loc[ORIG_NATIVE, 'kb'] - 1:+.1%}.")
 
         piv = lam1.pivot_table(index="version", columns="target", values="kb").reindex(
-            [ORIG_NATIVE, ORIG_COMPACT, IDEA1])
-        every = {"": [ORIG_NATIVE, ORIG_COMPACT, IDEA1, "Idea 1 vs LightGBM model", "Idea 1 vs compact model"]}
+            [ORIG_NATIVE, ORIG_COMPACT, CA_CLBF])
+        every = {"": [ORIG_NATIVE, ORIG_COMPACT, CA_CLBF, "Change vs LightGBM model", "Change vs compact model"]}
         for t in piv.columns:
-            every[f"{t:.1%}"] = [f"{piv.loc[v, t]:,.1f} KB" for v in (ORIG_NATIVE, ORIG_COMPACT, IDEA1)] + [
-                f"{piv.loc[IDEA1, t] / piv.loc[ORIG_NATIVE, t] - 1:+.1%}",
-                f"{piv.loc[IDEA1, t] / piv.loc[ORIG_COMPACT, t] - 1:+.1%}"]
+            every[f"{t:.1%}"] = [f"{piv.loc[v, t]:,.1f} KB" for v in (ORIG_NATIVE, ORIG_COMPACT, CA_CLBF)] + [
+                f"{piv.loc[CA_CLBF, t] / piv.loc[ORIG_NATIVE, t] - 1:+.1%}",
+                f"{piv.loc[CA_CLBF, t] / piv.loc[ORIG_COMPACT, t] - 1:+.1%}"]
         with st.expander("Every target (total memory on the test set)", expanded=False):
             st.dataframe(pd.DataFrame(every), hide_index=True, width="stretch")
 
         # 2. why it works
         st.subheader("Why it works: each tree costs far fewer bytes")
-        fmt = pd.DataFrame([{"Format": FORMAT_LABEL[k], "KB per tree": v / 1000 / 280, "idea 1": k in ("q16", "q8")}
+        fmt = pd.DataFrame([{"Format": FORMAT_LABEL[k], "KB per tree": v / 1000 / 280, "New format": k in ("q16", "q8")}
                             for k, v in meta["clbf_model_format_bytes"].items()])
         bars = alt.Chart(fmt).mark_bar(cornerRadiusEnd=4, height=18).encode(
             y=alt.Y("Format:N", sort=list(fmt["Format"]), title=None),
             x=alt.X("KB per tree:Q", title="Average bytes per tree (KB), 280-tree model"),
-            color=alt.Color("idea 1:N", scale=alt.Scale(domain=[False, True], range=["#898781", "#e87ba4"]),
+            color=alt.Color("New format:N", scale=alt.Scale(domain=[False, True], range=["#898781", "#e87ba4"]),
                             legend=None),
             tooltip=["Format", alt.Tooltip("KB per tree:Q", format=".2f")])
         labels = bars.mark_text(align="left", dx=4, color="#52514e").encode(
             text=alt.Text("KB per tree:Q", format=".2f"), color=alt.value("#52514e"))
         st.altair_chart(bars + labels, width="stretch")
         st.caption(f"Thresholds stay exact and only the leaf values are rounded. At {target:.1%} the original keeps "
-                   f"{orig['trees']:.0f} trees ({orig['model_kb']:,.1f} KB); with idea 1 the optimizer can afford "
+                   f"{orig['trees']:.0f} trees ({orig['model_kb']:,.1f} KB); with compression-aware storage the optimizer can afford "
                    f"{new['trees']:.0f} trees ({new['model_kb']:,.1f} KB), a better model that needs smaller filters.")
 
         # 3. the speed knob
         st.subheader("The speed knob: λ")
-        sel = cv[np.isclose(cv["target"], 0.001) & cv["version"].isin([ORIG_COMPACT, IDEA1])
+        sel = cv[np.isclose(cv["target"], 0.001) & cv["version"].isin([ORIG_COMPACT, CA_CLBF])
                  & cv["lam"].isin([1.0, 0.999])]
         knob = pd.DataFrame([{"Version": r["version"], "λ": f"{r['lam']:g}",
                               "Total memory": f"{r['kb']:,.1f} KB", "Trees kept": f"{r['trees']:.0f}",
@@ -369,7 +369,7 @@ with tab_clbf:
         st.dataframe(knob, hide_index=True, width="stretch")
         st.caption("At the 0.1% target (where the final runs swept λ). With λ = 1 memory is the only goal, "
                    "so every rejected query runs all kept trees. With λ = 0.999 cheap early-reject filters come "
-                   "back: CLBF with idea 1 is then both smaller than the original and about as fast.")
+                   "back: compression-aware CLBF is then both smaller than the original and about as fast.")
 
     # 4. advanced: the demo filter's own plan
     f = filters[f"clbf_{target}"]
@@ -402,12 +402,12 @@ sandwiched LBF, Ada-BF, PLBF and the cascaded CLBF) implemented in one Python li
 real serialized bytes and never returns a false negative.
 
 **Our contributions**
-1. A shift-aware benchmark: GBDT and neural models in four storage formats, five seeds, four shift sets.
-2. Reproductions of Fast PLBF and the authors' CLBF, and a fix to a flaw in CLBF's optimizer.
-3. **Idea 1: compression-aware CLBF** - exact quantized tree formats, storage chosen inside the
-   cascade optimizer, and an exact cost model: 14-16% smaller than the original CLBF.
-4. **Idea 3: prefix-augmented model** - random URL prefixes on benign training URLs: the false-positive
-   rate on 2024 legitimate URLs drops from 100% to 0.2%.
+- **A shift-aware benchmark**: GBDT and neural models in four storage formats, five seeds, four shift sets.
+- **Reproduction, and a fix**: Fast PLBF and the authors' CLBF reproduced, and a flaw in CLBF's optimizer fixed.
+- **Compression-aware CLBF**: exact quantized tree formats, storage chosen inside the
+  cascade optimizer, and an exact cost model: 14-16% smaller than the original CLBF.
+- **Prefix augmentation**: random URL prefixes on benign training URLs: the false-positive
+  rate on 2024 legitimate URLs drops from 100% to 0.2%.
 
 **Read more:** [repository]({REPO}), final report `report/final.pdf`, slides `report/slides.pdf`.
 

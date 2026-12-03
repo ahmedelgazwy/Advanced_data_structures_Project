@@ -4,7 +4,7 @@
 
 Uses the development protocol only: filters are tuned on half of the validation negatives, and
 false-positive rates are measured on the other half and on its `https://www.` rewrite (the
-validation-derived shift proxy of idea 3). The test split and the shift sets are never opened.
+validation-derived shift proxy of the prefix-augmentation runs). The test split and the shift sets are never opened.
 
 Writes demo/artifacts/filters/<id>.bin (each filter's own serialization, model included) and
 demo/artifacts/metadata.json (sizes, measured rates, example URLs, model-format sizes).
@@ -32,7 +32,7 @@ ARTIFACTS = splits.REPO_ROOT / "demo" / "artifacts"
 TARGETS = (0.001, 0.005, 0.01, 0.02, 0.05)
 # One model for the four single-model filters, so they differ only in how they use its score.
 SINGLE_MODEL = {"family": "gbdt", "seed": 0, "params": {"n_estimators": 13}, "format": "q8"}
-# CLBF keeps a prefix of a 280-tree model; q8 is the format idea 1's `auto` always chose.
+# CLBF keeps a prefix of a 280-tree model; q8 is the format the compression-aware `auto` always chose.
 CLBF_MODEL = {"family": "gbdt", "seed": 0, "params": {"n_estimators": 280}, "format": "q8"}
 SINGLE_VARIANTS = ("lbf", "sandwiched", "plbf", "adabf")
 PLBF_PARAMS = {"segments": 1000, "regions": 5}
@@ -146,7 +146,7 @@ def build(out: Path = ARTIFACTS, targets=TARGETS, seed: int = 0) -> dict[str, An
         formats[fmt] = len(ctx.model.to_bytes(fmt))
     del ctx
 
-    # Idea 3: PLBF with the original model vs the prefix-augmented model (the frozen idea-3 choices).
+    # Prefix augmentation: PLBF with the original model vs the prefix-augmented model (the frozen choices).
     idea3 = yaml.safe_load((splits.REPO_ROOT / "experiments" / "configs" / "final_idea3_url.yaml").read_text())
     for run in idea3["runs"]:
         if run["variant"] != "plbf":

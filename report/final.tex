@@ -30,11 +30,11 @@ negative. We reproduce Fast PLBF with the authors' code and run the authors' C++
 1--12\% fewer bits per key. On 211,577 malicious URLs, learned filters use 71--84\% less memory than a Bloom
 filter at equal false-positive rate (FPR) on the held-out test set; the smallest pair PLBF or Ada-BF with a small
 neural model (2.13 bits per key at 1\% FPR, against 9.59). Every learned filter, however, accepts \emph{every}
-query on 2024 legitimate URLs written in a different surface form. Idea~1 makes CLBF compression-aware:
+query on 2024 legitimate URLs written in a different surface form. We make CLBF compression-aware:
 quantized tree formats, compact filter framing and an exact cost model make it 14--16\% smaller than the original
-CLBF, and an ablation shows its saving comes from final score regions and depth choice. Idea~3 randomizes benign
-training prefixes, which cuts PLBF's FPR on those 2024 URLs from 100\% to 0.201\% at the 1\% target, for about
-twice the memory. Code: \url{https://github.com/ahmedelgazwy/Advanced_data_structures_Project}.
+CLBF, and an ablation shows its saving comes from final score regions and depth choice. Randomizing the prefixes of
+benign training URLs (prefix augmentation) cuts PLBF's FPR on those 2024 URLs from 100\% to 0.201\% at the 1\%
+target, for about twice the memory. Code: \url{https://github.com/ahmedelgazwy/Advanced_data_structures_Project}.
 \end{abstract}
 
 \maketitle
@@ -66,9 +66,9 @@ improvements of our own. We ask three questions: (1) do the published gains repr
         CLBF's reference optimizer (\S\ref{sec:impl}, \S\ref{sec:repro}).
   \item A final benchmark on two datasets with GBDT and neural models in several storage formats, five seeds and
         four distribution-shift sets (\S\ref{sec:bench}, \S\ref{sec:shift}).
-  \item \textbf{Idea 1, compression-aware CLBF:} tree storage formats chosen inside the cascade optimization, an
+  \item \textbf{Compression-aware CLBF:} tree storage formats chosen inside the cascade optimization, an
         exact cost model, and a component ablation (\S\ref{sec:idea1}).
-  \item \textbf{Idea 3, shift robustness:} randomized scheme and host prefixes on benign training URLs, evaluated
+  \item \textbf{Prefix augmentation for shift robustness:} randomized scheme and host prefixes on benign training URLs, evaluated
         on three frozen shift sets (\S\ref{sec:idea3}).
 \end{itemize}
 
@@ -140,7 +140,7 @@ expected FPR exceeds the target.
 Table~\ref{tab:complexity} summarizes space, construction and query costs; full derivations, with the paper and code
 sources for every bound, are in our Milestone~1 analysis \cite{repo}. The DP bounds come from the papers:
 PLBF is $\Oh(N^3r)$ \cite[App.~C]{plbf}, Fast PLBF $\Oh(N^2r)$ \cite[Sec.~3]{fastplbf}, and CLBF's configuration DP
-$\Oh(DPr+DP^2)$ per branch-threshold candidate \cite[Sec.~5.1]{clbf}. Idea~1 adds a format choice per stage, so the
+$\Oh(DPr+DP^2)$ per branch-threshold candidate \cite[Sec.~5.1]{clbf}. Compression-aware CLBF adds a format choice per stage, so the
 CLBF DP becomes $\Oh((A+1)|F|DP^2)$ for $|F|$ formats. Queries are lazy: features are extracted once and tree $i$
 runs only for queries that pass trunk $i$, so a CLBF query visiting $l\le d$ stages costs $l$ trees.
 
@@ -279,7 +279,7 @@ Our CLBF & \textbf{6.62} & \textbf{4.59} & \textbf{3.73} & \textbf{2.90} & \text
 \textbf{URLs.} Table~\ref{tab:url} and Fig.~\ref{fig:final} give the test frontier. Learned filters use 71--84\% less
 memory than the Bloom filter at equal FPR. The single-model variants choose compact neural models (the tiny
 transformer at 0.1--0.5\%, the GRU at 1--5\%); CLBF needs per-tree scores and can only use GBDT. Restricted to GBDT
-models (last two rows), the revised CLBF of idea~1 is the smallest filter at every target, 0.7--2.7\% below PLBF
+models (last two rows), compression-aware CLBF is the smallest filter at every target, 0.7--2.7\% below PLBF
 and Ada-BF.
 
 \begin{table}[t]
@@ -299,7 +299,7 @@ Ada-BF & \textbf{108.9} (4.12) & \textbf{71.6} (2.71) & 56.5 (2.14) & 41.7 (1.58
 \midrule
 PLBF, GBDT only & 152.5 & 103.9 & 84.9 & 66.5 & 45.8\\
 Ada-BF, GBDT only & 150.7 & 105.1 & 87.1 & 68.5 & 46.6\\
-CLBF, GBDT (idea 1) & \textbf{146.6} (5.54) & \textbf{102.6} (3.88) & \textbf{83.1} (3.14) & \textbf{65.6} (2.48)
+Compression-aware CLBF & \textbf{146.6} (5.54) & \textbf{102.6} (3.88) & \textbf{83.1} (3.14) & \textbf{65.6} (2.48)
 & \textbf{45.5} (1.72)\\
 \bottomrule
 \end{tabular}
@@ -309,7 +309,7 @@ CLBF, GBDT (idea 1) & \textbf{146.6} (5.54) & \textbf{102.6} (3.88) & \textbf{83
 \centering
 \includegraphics[width=\textwidth]{final_url.png}
 \caption{URL test frontier (left) and FPR under shift at the 1\% target (right); the CLBF line is the original
-optimizer, Table~\ref{tab:url} has the revised one.}
+optimizer, Table~\ref{tab:url} has the compression-aware one.}
 \label{fig:final}
 \end{figure}
 
@@ -344,10 +344,10 @@ Character GRU & 144.4 & \textbf{56.3} & \textbf{26.3} & 2,336\us\\
 \end{table}
 
 \textbf{Words.} Gains are small: with GBDT models (AUC about 0.85) learned filters save 11--26\% (Bloom 665.2 /
-443.5 / 288.5\,KB at 0.1 / 1 / 5\%, revised CLBF 589.4 / 367.7 / 212.7\,KB, PLBF within 0.3\% of CLBF), and the basic
+443.5 / 288.5\,KB at 0.1 / 1 / 5\%, compression-aware CLBF 589.4 / 367.7 / 212.7\,KB, PLBF within 0.3\% of CLBF), and the basic
 LBF degenerates to a Bloom filter. With neural models (Table~\ref{tab:neuralwords}; architecture and format chosen
 per filter and target on a validation holdout, then evaluated once on test and \texttt{markov4}), GRU--PLBF cuts
-memory by 20.2\% relative to Bloom and 3.8\% relative to the revised GBDT CLBF at 1\% (353.9 vs.\ 367.7\,KB), and
+memory by 20.2\% relative to Bloom and 3.8\% relative to the compression-aware GBDT CLBF at 1\% (353.9 vs.\ 367.7\,KB), and
 13.5\% / 2.3\% at 0.1\%. The CNN basic LBF stores every key in its backup, and the transformer does not make Ada-BF
 smaller than GBDT Ada-BF. The GRU sandwich trades some memory for early rejection (5.4\us vs 238.3\us for PLBF at 1\%,
 measured on arm64 macOS).
@@ -389,15 +389,15 @@ PLBF & GRU & 93 (FPR 100\%) & 3.22 & 2.00\\
 Ada-BF & GRU & 92 (FPR 100\%) & 3.70 & 1.99\\
 Basic / sandwiched LBF & transformer & 97 (FPR 100\%) & 2.02 & 1.58\\
 PLBF, GBDT only & q8 GBDT & 102 (FPR 100\%) & 1.77 & 0.79\\
-CLBF (idea 1) & q8 GBDT & 96 (FPR 100\%) & 1.99 & 0.76\\
+Compression-aware CLBF & q8 GBDT & 96 (FPR 100\%) & 1.99 & 0.76\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\section{Idea 1: compression-aware CLBF}
+\section{Compression-aware CLBF}
 \label{sec:idea1}
 CLBF stores only a prefix of a large boosted model and sizes every filter around it, but its DP treats each tree's
-bytes as fixed. Idea~1 makes each tree's storage a decision variable, then checks what the cascade's memory consists
+bytes as fixed. We make each tree's storage a decision variable, then checks what the cascade's memory consists
 of.
 
 \textbf{Tree formats.} A split stores feature, flags, threshold and two child indices; a tree stores its split count.
@@ -408,7 +408,7 @@ when $t_{32}$ is the largest float32 not above $t$. Only the leaves lose precisi
 sizes are exact for every truncation, so the bytes CLBF plans for a $d$-tree prefix are the bytes it stores.
 
 \begin{table}[t]
-\caption{Bytes of a 56-tree GBDT by storage format, and the largest change in raw score.}
+\caption{Bytes of a 56-tree GBDT by storage format, and the largest change in raw score. q32, q16 and q8 are the formats we add.}
 \label{tab:formats}
 \footnotesize
 \begin{tabular}{@{}llrrr@{}}
@@ -418,9 +418,9 @@ Format & Leaves & URL & Words & Max score change (URL)\\
 native (LightGBM text) & text & 199,979 & 203,692 & 0\\
 compact & float64 & 44,585 & 44,585 & 0\\
 quantized & float16 & 15,801 & -- & $9\times10^{-4}$\\
-q32 (idea 1) & float32 & 15,467 & 20,507 & $10^{-7}$\\
-q16 (idea 1) & float16 & 11,995 & 17,035 & $9\times10^{-4}$\\
-q8 (idea 1) & int8 + scale & 10,483 & 15,523 & $4\times10^{-2}$\\
+q32 (new) & float32 & 15,467 & 20,507 & $10^{-7}$\\
+q16 (new) & float16 & 11,995 & 17,035 & $9\times10^{-4}$\\
+q8 (new) & int8 + scale & 10,483 & 15,523 & $4\times10^{-2}$\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -436,8 +436,8 @@ every stage. The CLBF now stores its internal filters compactly (1 byte if accep
 otherwise) and the DP charges those bytes, so built memory matches the plan within 0.1\%.
 
 \textbf{Result.} Cheaper trees let the optimizer keep more of them: at 1\% the original CLBF with compact trees keeps
-4 trees (90.7\,KB), CLBF with idea~1 keeps 17 for the same 3.2\,KB of model (83.1\,KB total). Against the original
-CLBF with LightGBM's model format, idea~1 is 14--16\% smaller at every target, and 3--10\% smaller against compact
+4 trees (90.7\,KB), compression-aware CLBF keeps 17 for the same 3.2\,KB of model (83.1\,KB total). Against the original
+CLBF with LightGBM's model format, it is 14--16\% smaller at every target, and 3--10\% smaller against compact
 trees, at the same held-out FPR. Running the DP without fixed costs gives identical plans, so the saving comes from
 cheaper trees and framing; the exact cost model makes plans predictive.
 
@@ -458,7 +458,7 @@ removed.}
 \end{figure}
 
 \begin{table}[t]
-\caption{CLBF with idea 1 on test at the 0.1\% target: memory, trees evaluated per negative query, mean reject time.}
+\caption{Compression-aware CLBF on test at the 0.1\% target: memory, trees evaluated per negative query, mean reject time.}
 \label{tab:lambda}
 \footnotesize
 \setlength{\tabcolsep}{4pt}
@@ -478,10 +478,10 @@ Words: trees / reject & 0.00 / 1.6\us & 0.01 / 1.6\us & 0.02 / 1.6\us & \textbf{
 Negative: per-tree format choice never helped. Informative: the ablation locates CLBF's advantage in final regions
 and depth choice.
 
-\section{Idea 3: distribution-shift robustness}
+\section{Prefix augmentation for distribution-shift robustness}
 \label{sec:idea3}
-A prefix that is predictive on Kaggle can be common to benign queries from a new source. Idea~3 changes the training
-data only: for each benign training URL we choose uniformly among no scheme, \texttt{http://} and \texttt{https://},
+A prefix that is predictive on Kaggle can be common to benign queries from a new source. Prefix augmentation changes the
+training data only: for each benign training URL we choose uniformly among no scheme, \texttt{http://} and \texttt{https://},
 and independently whether to prepend \texttt{www.}, leaving the rest of the URL, its label, the keys and the number of
 rows unchanged. A modified string that collides with a key, a training or validation string, a validation proxy or
 another augmentation reverts to its original form. This changes 193,651 of 233,239 training negatives (543 collision
@@ -496,7 +496,7 @@ three shift sets with five hash seeds (Table~\ref{tab:idea3}). These runs used a
 rows, one more than the server snapshot of the main benchmark; both treatments and Bloom share it.
 
 \begin{table}[t]
-\caption{Idea~3 on held-out URLs at the 1\% target: mean memory and FPR over five hash seeds; ratios divide each mean
+\caption{Prefix augmentation on held-out URLs at the 1\% target: mean memory and FPR over five hash seeds; ratios divide each mean
 shift FPR by the mean test FPR.}
 \label{tab:idea3}
 \footnotesize
@@ -525,7 +525,7 @@ between treatments.
 \textbf{Live demo.} The demo is presented live in class: a Streamlit app (\path{demo/app.py}) where one can type any
 URL and see each filter's answer, whether it is correct, the model score, how the answer was reached (score region,
 CLBF stage path, trees evaluated) and the query time; plus tabs for memory versus FPR, the distribution shift and its
-idea-3 fix, and idea~1 against the original CLBF. The app loads 44 prebuilt filters from \path{demo/artifacts/}, built
+fix by prefix augmentation, and compression-aware CLBF against the original. The app loads 44 prebuilt filters from \path{demo/artifacts/}, built
 from validation data only by \texttt{python -m lbf.demo.build}.
 
 \textbf{Installation.} Python $\ge$ 3.10 in a virtual environment, then (the README lists every command):
@@ -555,10 +555,10 @@ python -m lbf.eval.benchmark <config.yaml>
 \label{sec:threats}
 \textbf{Internal.} Choosing the smallest configuration among many favors those slightly lucky on the tuning data:
 chosen filters land 2--8\% (relative) above target on test, while the median over all configurations is
-1.00--1.03$\times$. Models use one training seed; variance comes from five hash seeds only. Idea~3's comparison also
+1.00--1.03$\times$. Models use one training seed; variance comes from five hash seeds only. The prefix-augmentation comparison also
 changes the tree count between treatments.
 \textbf{External.} Two datasets; the URL data has a strong collection artifact (Fig.~\ref{fig:artifacts}) that
-inflates in-distribution gains; the shift sets cover three URL sources and one synthetic word shift. Idea~3's runs
+inflates in-distribution gains; the shift sets cover three URL sources and one synthetic word shift. The prefix-augmentation runs
 used a top-sites snapshot one row larger than the main benchmark's.
 \textbf{Construct.} Memory is serialized bytes, not resident RAM. Query times are Python on one core (the main
 benchmark on a Xeon server, Phase~6 on arm64 macOS) and are not comparable with the papers' C++. The authors'
@@ -570,10 +570,10 @@ distributed like the tuning negatives.
 \label{sec:team}
 \textbf{Roles.} \emph{Ruben Ispiryan} (data and models): the dataset and model work of Phases 2--3, the GBDT and
 neural models (character CNN, GRU, tiny transformer), their compact and quantized storage, full-data training, lazy
-query evaluation, the Milestone~1 complexity analysis, idea~3, the neural models on words, and their report sections
+query evaluation, the Milestone~1 complexity analysis, prefix augmentation, the neural models on words, and their report sections
 and slides. \emph{Ahmed Elgazwy} (filters and optimization): project setup, the initial data pipeline and the Fast
 PLBF reproduction, the filter library and its optimizers (including the CLBF port and the water-filling fix), the
-benchmark harness and protocol, the reproduction of the authors' CLBF, the final benchmark, idea~1, the demo app, and
+benchmark harness and protocol, the reproduction of the authors' CLBF, the final benchmark, compression-aware CLBF, the demo app, and
 the drafting of the report and slides. \emph{Both}: evaluation, writing and the presentation.
 
 \textbf{Code reuse.} The library is our own code, except the CLBF optimizer, ported from the authors' C++ code
@@ -593,9 +593,9 @@ its help are marked ``Co-Authored-By: Claude'' in the repository history.
 Under one protocol with real serialized memory, learned Bloom filters cut memory by 71--84\% on malicious URLs, our
 implementation matches or beats the published code, and the model's storage format decides whether a learned filter
 wins at all. The state-of-the-art CLBF is the best filter only among GBDT-based ones: compression-aware tree storage
-(idea~1) makes it 14--16\% smaller than the original, but neural models with PLBF or Ada-BF are smaller still, and the
+makes it 14--16\% smaller than the original, but neural models with PLBF or Ada-BF are smaller still, and the
 ablation shows CLBF's saving comes from final regions and depth choice. Learned filters fail completely when queries
-change surface form; randomized benign prefixes during training (idea~3) prevent that collapse for about twice the
+change surface form; randomized benign prefixes during training (prefix augmentation) prevent that collapse for about twice the
 memory, still 26\% below a Bloom filter, with a residual increase on top sites. Future work: lower-precision neural
 models chosen jointly with the filter, and a C++ implementation for realistic query times.
 

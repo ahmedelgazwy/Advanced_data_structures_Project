@@ -37,7 +37,7 @@ time, and robustness when the query distribution shifts.
 | 3 | Classifiers (GBDT, char CNN/GRU, tiny transformer, compression) | ✅ Done (Person A): GBDT, character CNN/GRU and tiny transformer, full-data training, native/compact/quantized storage |
 | 4 | LBF variants (basic, sandwiched, Ada-BF, PLBF, CLBF) | ✅ Done (Person B): all five variants with zero-false-negative property tests; PLBF matches the authors' Fast PLBF exactly; CLBF ported from the authors' C++ (see [docs/filters.md](docs/filters.md)) |
 | 5 | Reproduction + main benchmark grid | ✅ Done: authors' CLBF C++ reproduced (ours 1–12% fewer bits/key); final test benchmark on URLs and words, 5 seeds, all shift sets (see [docs/phase5_report.md](docs/phase5_report.md)) |
-| 6 | Novel contributions (compression-aware optimization, shift robustness) | Idea 1 ✅ done (Person B): quantized tree formats, compact framing and an exact cost model make CLBF the smallest GBDT filter on URLs (146.6 KB at 0.1%); per-tree formats never helped; ablation shows final regions and depth choice drive CLBF's saving. Idea 3 ✅ done (Person A): randomizing `http(s)://` and `www.` on benign training URLs cuts PLBF's PhiUSIIL FPR from 100% to 0.2% at 1%, for about 2× memory (still 26% below Bloom); see [docs/phase6_results.md](docs/phase6_results.md) |
+| 6 | Novel contributions (compression-aware optimization, shift robustness) | Compression-aware CLBF ✅ done: quantized tree formats, compact framing and an exact cost model make CLBF the smallest GBDT filter on URLs (146.6 KB at 0.1%); per-tree formats never helped; ablation shows final regions and depth choice drive CLBF's saving. Prefix augmentation ✅ done: randomizing `http(s)://` and `www.` on benign training URLs cuts PLBF's PhiUSIIL FPR from 100% to 0.2% at 1%, for about 2× memory (still 26% below Bloom); see [docs/phase6_results.md](docs/phase6_results.md) |
 | 7 | Analysis and write-up | ✅ Done: final report [report/final.pdf](report/final.pdf) (14 pages, complexity analysis and guarantees included) and slides [report/slides.pdf](report/slides.pdf) |
 
 **Final report: [report/final.pdf](report/final.pdf). Slides: [report/slides.pdf](report/slides.pdf).** Phase reports: [docs/phase0-2_report.md](docs/phase0-2_report.md), [docs/phase4_report.md](docs/phase4_report.md), [docs/phase5_report.md](docs/phase5_report.md), [docs/phase6_results.md](docs/phase6_results.md).
@@ -81,8 +81,8 @@ in its native format instead of the compact one can erase the gain entirely. Det
   PLBF and Ada-BF are within about 3% of one another (CLBF 84.5 KB at 1%).
 - **Robustness:** on 2024 legitimate URLs written `https://www.…` (PhiUSIIL), every learned
   filter accepts every query, while the Bloom filter stays on target.
-- **Idea 1:** letting CLBF choose its tree format saves 2–8% against compact storage; with compact filter framing (round 2) CLBF becomes the smallest GBDT-based filter on URLs, by 0.7–2.7%.
-- **Idea 3 (shift robustness):** randomizing the scheme and `www.` on benign training URLs removes the shortcut. At 1%, augmented PLBF's FPR on 2024 legitimate URLs (PhiUSIIL) drops from 100% to 0.2%, using 187.8 KB against 92.8 KB unaugmented and 253.5 KB for a Bloom filter. On top sites PLBF and Ada-BF still reach 1.9–2.6× their test FPR.
+- **Compression-aware CLBF:** letting CLBF choose its tree format saves 2–8% against compact storage; with compact filter framing and an exact cost model CLBF becomes the smallest GBDT-based filter on URLs, by 0.7–2.7%.
+- **Prefix augmentation (shift robustness):** randomizing the scheme and `www.` on benign training URLs removes the shortcut. At 1%, augmented PLBF's FPR on 2024 legitimate URLs (PhiUSIIL) drops from 100% to 0.2%, using 187.8 KB against 92.8 KB unaugmented and 253.5 KB for a Bloom filter. On top sites PLBF and Ada-BF still reach 1.9–2.6× their test FPR.
 - **English words:** learned filters save only 11–26% with GBDT and up to 20% with a GRU (AUC at most 0.875): the models are weak on this data.
 
 Details: [docs/phase5_report.md](docs/phase5_report.md).
@@ -140,8 +140,8 @@ An interactive Streamlit app shows the project live:
 - **Check a URL:** type any URL and see each filter's answer, the model score, how the answer was reached (score
   region, CLBF stage path, trees evaluated) and the query time.
 - **Memory vs false positives:** memory of every filter, model vs filter bytes, at each target rate.
-- **Distribution shift (idea 3):** the `https://www.` failure, and the fix from prefix-augmented training.
-- **Inside CLBF (idea 1):** the cascade plan, the tree storage formats, and the memory-vs-speed trade-off.
+- **Distribution shift:** the `https://www.` failure, and the fix from prefix-augmented training.
+- **Compression-aware CLBF:** the cascade plan, the tree storage formats, and the memory-vs-speed trade-off.
 
 ```bash
 pip install -e ".[demo]"
@@ -259,11 +259,11 @@ Optional distillation is deferred; no test or shift queries are used for this pi
 Two-person project, with roles following the project plan:
 - **Ruben Ispiryan (Person A): data and models.** Dataset and model work in Phases 2–3, the
   GBDT and neural models, compact and quantized model storage, full-data training, lazy
-  queries, the Milestone 1 analysis, idea 3 (prefix-augmented model) and the neural words model.
+  queries, the Milestone 1 analysis, prefix augmentation and the neural words model.
 - **Ahmed Elgazwy (Person B): filters and optimization.** Project setup, the initial data
   pipeline, the Fast PLBF reproduction, the filter library and optimizers (including the CLBF
   port and the water-fill fix), the benchmark harness and protocol, the authors' CLBF
-  reproduction, the final benchmark, idea 1 (compression-aware CLBF) and the demo app.
+  reproduction, the final benchmark, compression-aware CLBF and the demo app.
 - **Both:** evaluation, the report, the slides and the presentation.
 
 ## AI assistance
